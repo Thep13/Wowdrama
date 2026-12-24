@@ -10,20 +10,52 @@ app.use(cors());
 const BASE_URL = 'https://wow-drama.com';
 const UA = 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 
-// ---------------- HTTP ----------------
+// ---------------- Cookie & HTTP ----------------
+let cookieJar = '';
+
+function saveCookies(setCookie) {
+  if (!setCookie) return;
+  const arr = Array.isArray(setCookie) ? setCookie : [setCookie];
+  const map = new Map();
+  cookieJar.split('; ').filter(Boolean).forEach(c => {
+    const i = c.indexOf('=');
+    if (i > 0) map.set(c.slice(0, i), c.slice(i + 1));
+  });
+  arr.forEach(c => {
+    const part = c.split(';')[0];
+    const i = part.indexOf('=');
+    if (i > 0) map.set(part.slice(0, i), part.slice(i + 1));
+  });
+  cookieJar = Array.from(map.entries()).map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
 async function fetchHtml(url, referer = BASE_URL + '/') {
   const headers = {
     'User-Agent': UA,
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
     'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
     'Referer': referer,
-    'Origin': BASE_URL
+    'Origin': BASE_URL,
+    'Cookie': cookieJar
   };
   try {
-    return await cloudscraper({ uri: url, method: 'GET', headers, timeout: 30000 });
+    const res = await cloudscraper({
+      uri: url,
+      method: 'GET',
+      headers,
+      timeout: 30000,
+      resolveWithFullResponse: true
+    });
+    saveCookies(res.headers && res.headers['set-cookie']);
+    return res.body || res;
   } catch (e) {
-    const res = await axios.get(url, { headers, timeout: 30000 });
-    return res.data;
+    try {
+      const res = await axios.get(url, { headers, timeout: 30000 });
+      saveCookies(res.headers && res.headers['set-cookie']);
+      return res.data;
+    } catch (e2) {
+      throw new Error(`fetchHtml failed: ${e2.message}`);
+    }
   }
 }
 
@@ -36,17 +68,26 @@ async function postAjax(url, bodyObj, referer) {
     'X-Requested-With': 'XMLHttpRequest',
     'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
     'Accept': '*/*',
-    'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8'
+    'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
+    'Cookie': cookieJar
   };
   try {
     const res = await axios.post(url, body, { headers, timeout: 25000 });
+    saveCookies(res.headers && res.headers['set-cookie']);
     return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
   } catch (e) {
-    const res = await cloudscraper({ uri: url, method: 'POST', body, headers, timeout: 25000 });
+    const res = await cloudscraper({
+      uri: url,
+      method: 'POST',
+      body,
+      headers,
+      timeout: 25000
+    });
     return typeof res === 'string' ? res : JSON.stringify(res);
   }
 }
 
+// ---------------- Extractors ----------------
 function extractNonce(html) {
   if (!html) return '';
   const pats = [
@@ -90,7 +131,7 @@ function findIframe(text) {
   return '';
 }
 
-// ---------------- UI ----------------
+// ---------------- Web UI ----------------
 app.get('/', (req, res) => {
   res.send(`<!DOCTYPE html>
 <html lang="th">
@@ -223,155 +264,215 @@ function closePlayer(){ video.pause(); if(hls){hls.destroy();hls=null;} player.s
 });
 
 // ---------------- Catalog ----------------
-app.get('/api/catalog', async (req,res)=>{
-  try{
-    const search=req.query.search;
+app.get('/api/catalog', async (req, res) => {
+  try {
+    const search = req.query.search;
     const url = search ? `${BASE_URL}/?s=${encodeURIComponent(search)}` : `${BASE_URL}/category/the-series-all/`;
     const html = await fetchHtml(url);
     const $ = cheerio.load(html);
-    const metas=[];
-    $('div.-movie, article.movie, .item-movies, .movies article').each((_,el)=>{
-      const a=$(el).find('a').first();
-      const href=a.attr('href')||$(el).find('a[href]').first().attr('href');
-      if(!href) return;
-      const slug=href.split('/').filter(Boolean).pop();
-      const title=$(el).find('h2, h3, .title').text().trim()||a.attr('title')||$(el).find('img').attr('alt')||'Unknown';
-      let img=$(el).find('img').attr('data-src')||$(el).find('img').attr('data-lazy-src')||$(el).find('img').attr('data-original')||$(el).find('img').attr('data-wpfc-original-src')||$(el).find('img').attr('src')||'';
-      if(img.startsWith('//')) img='https:'+img;
-      if(img.startsWith('/')) img=BASE_URL+img;
-      metas.push({slug,name:title,poster:img});
+    const metas = [];
+    $('div.-movie, article.movie, .item-movies, .movies article').each((_, el) => {
+      const a = $(el).find('a').first();
+      const href = a.attr('href') || $(el).find('a[href]').first().attr('href');
+      if (!href) return;
+      const slug = href.split('/').filter(Boolean).pop();
+      const title = $(el).find('h2, h3, .title').text().trim() || a.attr('title') || $(el).find('img').attr('alt') || 'Unknown';
+      let img = $(el).find('img').attr('data-src') || $(el).find('img').attr('data-lazy-src') || $(el).find('img').attr('data-original') || $(el).find('img').attr('data-wpfc-original-src') || $(el).find('img').attr('src') || '';
+      if (img.startsWith('//')) img = 'https:' + img;
+      if (img.startsWith('/')) img = BASE_URL + img;
+      metas.push({ slug, name: title, poster: img });
     });
-    res.json({metas});
-  }catch(e){ res.json({metas:[],error:e.message}); }
+    res.json({ metas });
+  } catch (e) {
+    res.json({ metas: [], error: e.message });
+  }
 });
 
 // ---------------- Meta ----------------
-app.get('/api/meta/:slug', async (req,res)=>{
-  try{
-    const slug=req.params.slug;
-    const pageUrl=`${BASE_URL}/${slug}/`;
-    const html=await fetchHtml(pageUrl);
-    const $=cheerio.load(html);
-    const episodes=[]; const seen=new Set(); let idx=0;
-    $('div.miru-ep-btn[data-ep-id], span.episode[episode-id], .mp-ep-btn[data-id], a.episode').each((_,el)=>{
-      const epId=$(el).attr('data-ep-id')||$(el).attr('episode-id')||$(el).attr('data-id');
-      if(!epId||seen.has(epId)) return;
-      seen.add(epId); idx++;
-      const title=$(el).find('.miru-ep-title').text().trim()||$(el).attr('title')||$(el).text().trim()||`ตอนที่ ${idx}`;
-      episodes.push({id:epId,title});
+app.get('/api/meta/:slug', async (req, res) => {
+  try {
+    const slug = req.params.slug;
+    const pageUrl = `${BASE_URL}/${slug}/`;
+    const html = await fetchHtml(pageUrl);
+    const $ = cheerio.load(html);
+    const episodes = [];
+    const seen = new Set();
+    let idx = 0;
+    $('div.miru-ep-btn[data-ep-id], span.episode[episode-id], .mp-ep-btn[data-id], a.episode').each((_, el) => {
+      const epId = $(el).attr('data-ep-id') || $(el).attr('episode-id') || $(el).attr('data-id');
+      if (!epId || seen.has(epId)) return;
+      seen.add(epId);
+      idx++;
+      const title = $(el).find('.miru-ep-title').text().trim() || $(el).attr('title') || $(el).text().trim() || `ตอนที่ ${idx}`;
+      episodes.push({ id: epId, title });
     });
-    res.json({episodes});
-  }catch(e){ res.json({episodes:[],error:e.message}); }
+    res.json({ episodes });
+  } catch (e) {
+    res.json({ episodes: [], error: e.message });
+  }
 });
 
 // ---------------- Stream ----------------
-app.get('/api/stream/:slug/:epId', async (req,res)=>{
-  try{
-    const {slug, epId}=req.params;
-    const serverOnly = req.query.server!==undefined ? parseInt(req.query.server,10) : null;
-    const pageUrl=`${BASE_URL}/${slug}/`;
-    const html=await fetchHtml(pageUrl);
-    const nonce=extractNonce(html);
-    const serverList = serverOnly!==null ? [serverOnly] : [0,1,2,3];
-    let finalUrl=''; let debug=[];
+app.get('/api/stream/:slug/:epId', async (req, res) => {
+  try {
+    const { slug, epId } = req.params;
+    const serverOnly = req.query.server !== undefined ? parseInt(req.query.server, 10) : null;
+    const pageUrl = `${BASE_URL}/${slug}/`;
+    const html = await fetchHtml(pageUrl);
+    const nonce = extractNonce(html);
 
-    for(const serverIdx of serverList){
-      try{
-        // ลองทั้ง ep_id และ post_id
-        for(const paramName of ['ep_id','post_id','id']){
-          const raw=await postAjax(
-            `${BASE_URL}/wp-admin/admin-ajax.php`,
-            { action:'miru_get_api_player_url', [paramName]:epId, server_idx:String(serverIdx), nonce },
-            pageUrl
-          );
-          debug.push({serverIdx,paramName,len:raw.length,sample:raw.slice(0,200)});
-          let m3u8=findM3u8(raw);
-          if(m3u8){ finalUrl=m3u8; break; }
-          const iframe=findIframe(raw);
-          if(iframe){
-            debug.push({serverIdx,iframe});
-            try{
-              const embedHtml=await fetchHtml(iframe,pageUrl);
-              m3u8=findM3u8(embedHtml);
-              if(m3u8){ finalUrl=m3u8; break; }
-              const hostMatch=embedHtml.match(/"videoSources"\s*:\s*\[\s*\{\s*"file"\s*:\s*"([^"]+)"/);
-              if(hostMatch){ finalUrl=cleanText(hostMatch[1]); break; }
-            }catch(_){}
+    const serverList = serverOnly !== null ? [serverOnly] : [0, 1, 2, 3];
+    let finalUrl = '';
+    let debug = [];
+
+    for (const serverIdx of serverList) {
+      try {
+        const actions = [
+          { action: 'miru_get_api_player_url', ep_id: epId, server_idx: String(serverIdx), nonce },
+          { action: 'miru_get_api_player_url', post_id: epId, server_idx: String(serverIdx), nonce },
+          { action: 'miru_custom_player', post_id: epId },
+          { action: 'get_player_url', ep_id: epId, server_idx: String(serverIdx), nonce }
+        ];
+
+        for (const body of actions) {
+          const raw = await postAjax(`${BASE_URL}/wp-admin/admin-ajax.php`, body, pageUrl);
+          debug.push({ serverIdx, action: body.action, len: raw.length, sample: raw.slice(0, 200) });
+
+          let m3u8 = findM3u8(raw);
+          if (m3u8) { finalUrl = m3u8; break; }
+
+          const iframe = findIframe(raw);
+          if (iframe) {
+            debug.push({ serverIdx, iframe });
+            try {
+              const embedHtml = await fetchHtml(iframe, pageUrl);
+              m3u8 = findM3u8(embedHtml);
+              if (m3u8) { finalUrl = m3u8; break; }
+
+              const vsMatch = embedHtml.match(/"videoSources"\s*:\s*\[\s*\{\s*"file"\s*:\s*"([^"]+)"/);
+              if (vsMatch) { finalUrl = cleanText(vsMatch[1]); break; }
+
+              const hostMatch = embedHtml.match(/"hostList"\s*:\s*(\{[^}]+\})/);
+              if (hostMatch) {
+                const hostObj = JSON.parse(hostMatch[1]);
+                const firstHost = Object.values(hostObj)[0];
+                if (firstHost) {
+                  finalUrl = `${firstHost}/api/stream/${epId}/index.m3u8`;
+                  break;
+                }
+              }
+            } catch (_) {}
+          }
+
+          const jsonUrls = raw.match(/"(?:url|file|src)"\s*:\s*"(https?:[^"]+)"/g);
+          if (jsonUrls) {
+            for (const u of jsonUrls) {
+              const clean = cleanText(u);
+              if (clean.includes('.m3u8')) {
+                finalUrl = clean.match(/(https?:[^"]+)/)[1];
+                break;
+              }
+            }
+            if (finalUrl) break;
           }
         }
-        if(finalUrl) break;
-      }catch(e){ debug.push({serverIdx,error:e.message}); }
+        if (finalUrl) break;
+      } catch (e) {
+        debug.push({ serverIdx, error: e.message });
+      }
     }
 
-    res.json({url:finalUrl,nonce,servers:serverList,debug:serverOnly!==null?debug:undefined});
-  }catch(e){ res.json({url:'',error:e.message}); }
+    res.json({
+      url: finalUrl,
+      nonce,
+      servers: serverList,
+      debug: serverOnly !== null ? debug : undefined
+    });
+  } catch (e) {
+    res.json({ url: '', error: e.message });
+  }
 });
 
 // ---------------- Debug ----------------
-app.get('/api/debug/:slug/:epId', async (req,res)=>{
-  const {slug,epId}=req.params;
-  const pageUrl=`${BASE_URL}/${slug}/`;
-  try{
-    const html=await fetchHtml(pageUrl);
-    const nonce=extractNonce(html);
-    const out={nonce,responses:[]};
-    for(const serverIdx of [0,1,2]){
-      try{
-        const raw=await postAjax(
+app.get('/api/debug/:slug/:epId', async (req, res) => {
+  const { slug, epId } = req.params;
+  const pageUrl = `${BASE_URL}/${slug}/`;
+  try {
+    const html = await fetchHtml(pageUrl);
+    const nonce = extractNonce(html);
+    const out = { nonce, responses: [] };
+    for (const serverIdx of [0, 1, 2]) {
+      try {
+        const raw = await postAjax(
           `${BASE_URL}/wp-admin/admin-ajax.php`,
-          {action:'miru_get_api_player_url',ep_id:epId,server_idx:String(serverIdx),nonce},
+          { action: 'miru_get_api_player_url', ep_id: epId, server_idx: String(serverIdx), nonce },
           pageUrl
         );
-        out.responses.push({serverIdx,raw:raw.slice(0,1500)});
-      }catch(e){ out.responses.push({serverIdx,error:e.message}); }
+        out.responses.push({ serverIdx, raw: raw.slice(0, 1500) });
+      } catch (e) {
+        out.responses.push({ serverIdx, error: e.message });
+      }
     }
     res.json(out);
-  }catch(e){ res.json({error:e.message}); }
+  } catch (e) {
+    res.json({ error: e.message });
+  }
 });
 
 // ---------------- Proxy ----------------
-app.get('/proxy', async (req,res)=>{
-  try{
-    const target=req.query.url;
-    const ref=req.query.ref||(BASE_URL+'/');
-    if(!target) return res.status(400).send('missing url');
-    const headers={
-      'User-Agent':UA,'Referer':ref,'Origin':BASE_URL,
-      'Accept':'*/*','Accept-Language':'th-TH,th;q=0.9,en;q=0.8'
+app.get('/proxy', async (req, res) => {
+  try {
+    const target = req.query.url;
+    const ref = req.query.ref || (BASE_URL + '/');
+    if (!target) return res.status(400).send('missing url');
+    const headers = {
+      'User-Agent': UA,
+      'Referer': ref,
+      'Origin': BASE_URL,
+      'Accept': '*/*',
+      'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8'
     };
-    const r=await axios.get(target,{
-      responseType:'stream',headers,timeout:30000,maxRedirects:5,validateStatus:()=>true
+    const r = await axios.get(target, {
+      responseType: 'stream',
+      headers,
+      timeout: 30000,
+      maxRedirects: 5,
+      validateStatus: () => true
     });
-    const ct=r.headers['content-type']||'';
-    const isM3u8=target.includes('.m3u8')||ct.includes('mpegurl')||ct.includes('m3u8');
-    if(isM3u8){
-      const chunks=[]; for await(const c of r.data) chunks.push(c);
-      const text=Buffer.concat(chunks).toString('utf8');
-      const base=new URL(target);
-      const rewrite=(line)=>{
-        line=line.trim(); if(!line) return line;
-        if(line.startsWith('#EXT-X-KEY')||line.startsWith('#EXT-X-MAP')){
-          return line.replace(/URI="([^"]+)"/g,(_,u)=>{
-            const abs=new URL(u,base).toString();
+    const ct = r.headers['content-type'] || '';
+    const isM3u8 = target.includes('.m3u8') || ct.includes('mpegurl') || ct.includes('m3u8');
+    if (isM3u8) {
+      const chunks = [];
+      for await (const c of r.data) chunks.push(c);
+      const text = Buffer.concat(chunks).toString('utf8');
+      const base = new URL(target);
+      const rewrite = (line) => {
+        line = line.trim();
+        if (!line) return line;
+        if (line.startsWith('#EXT-X-KEY') || line.startsWith('#EXT-X-MAP')) {
+          return line.replace(/URI="([^"]+)"/g, (_, u) => {
+            const abs = new URL(u, base).toString();
             return `URI="/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(ref)}"`;
           });
         }
-        if(line.startsWith('#')) return line;
-        const abs=new URL(line,base).toString();
+        if (line.startsWith('#')) return line;
+        const abs = new URL(line, base).toString();
         return `/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(ref)}`;
       };
-      const rewritten=text.split('\n').map(rewrite).join('\n');
-      res.setHeader('Content-Type','application/vnd.apple.mpegurl');
-      res.setHeader('Access-Control-Allow-Origin','*');
-      res.setHeader('Cache-Control','no-cache');
+      const rewritten = text.split('\n').map(rewrite).join('\n');
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'no-cache');
       return res.send(rewritten);
     }
-    res.setHeader('Content-Type',ct||'video/mp2t');
-    res.setHeader('Access-Control-Allow-Origin','*');
-    res.setHeader('Cache-Control','public, max-age=3600');
+    res.setHeader('Content-Type', ct || 'video/mp2t');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
     r.data.pipe(res);
-  }catch(e){ res.status(500).send('proxy error: '+e.message); }
+  } catch (e) {
+    res.status(500).send('proxy error: ' + e.message);
+  }
 });
 
-const PORT=process.env.PORT||8080;
-app.listen(PORT,()=>console.log(`WowDrama Web running on http://localhost:${PORT}`));
+const PORT = process.env.PORT || 8080;
+app.listen(PORT, () => console.log(`WowDrama Web running on http://localhost:${PORT}`));

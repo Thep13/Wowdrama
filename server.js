@@ -132,59 +132,90 @@ function findEmbedUrl(raw) {
   return '';
 }
 
-// ---------------- Web UI ----------------
+// ---------------- Web UI (TV + Auto Fullscreen + Remote) ----------------
 app.get('/', (req, res) => {
   res.send(`<!DOCTYPE html>
 <html lang="th">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>WowDrama Web</title>
+<title>WowDrama Web TV</title>
 <style>
   *{box-sizing:border-box}
-  body{background:#0f0f12;color:#eee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;margin:0;padding:14px}
-  h1{font-size:22px;margin:6px 0 14px}
+  html,body{height:100%;margin:0}
+  body{background:#0f0f12;color:#eee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:14px;outline:none;overflow-x:hidden}
+  h1{font-size:22px;margin:6px 0 14px;display:flex;align-items:center;gap:10px}
+  .home-btn{background:#6c5ce7;color:#fff;border:2px solid transparent;padding:8px 16px;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px;transition:all .15s}
+  .home-btn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 4px rgba(108,92,231,.5);transform:scale(1.06)}
   .search{display:flex;gap:8px;margin-bottom:14px}
-  .search input{flex:1;padding:10px;border-radius:8px;border:1px solid #333;background:#1a1a1f;color:#fff}
-  .search button{padding:10px 14px;border-radius:8px;border:0;background:#6c5ce7;color:#fff;font-weight:600}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:10px}
-  .card{background:#1b1b20;border-radius:10px;overflow:hidden;cursor:pointer}
+  .search input{flex:1;padding:10px;border-radius:8px;border:2px solid #333;background:#1a1a1f;color:#fff;font-size:14px}
+  .search input:focus{outline:none;border-color:#6c5ce7;box-shadow:0 0 0 3px rgba(108,92,231,.3)}
+  .search button{padding:10px 14px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-weight:600;cursor:pointer}
+  .search button:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
+  .card{background:#1b1b20;border-radius:10px;overflow:hidden;cursor:pointer;border:3px solid transparent;transition:transform .15s,border-color .15s}
+  .card:focus{outline:none;border-color:#6c5ce7;transform:scale(1.05);box-shadow:0 0 0 4px rgba(108,92,231,.4);z-index:1}
   .card .poster{width:100%;aspect-ratio:2/3;background:#26262e;display:flex;align-items:center;justify-content:center;color:#555;font-size:12px}
   .card img{width:100%;height:100%;object-fit:cover;display:block}
-  .card .t{padding:8px;font-size:13px;line-height:1.3}
-  #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:0;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
+  .card .t{padding:8px;font-size:13px;line-height:1.3;font-weight:500}
+
+  /* TV Player */
   #player{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:999}
-  .player-top{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#111}
-  .player-top .title{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:10px}
-  .btn-close{background:#e74c3c;color:#fff;border:0;padding:8px 14px;border-radius:6px;font-weight:600}
+  .player-top{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#111;gap:8px;border-bottom:1px solid #222}
+  .player-top .title{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;font-weight:600}
+  .btn-home-top{background:#6c5ce7;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:6px;font-weight:600;cursor:pointer}
+  .btn-close{background:#e74c3c;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:6px;font-weight:600;cursor:pointer}
+  .btn-home-top:focus,.btn-close:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.5);transform:scale(1.05)}
   #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center}
-  #video{width:100%;height:100%;background:#000}
-  #status{position:absolute;top:12px;left:12px;background:rgba(0,0,0,.8);padding:8px 12px;border-radius:6px;font-size:13px;display:none;max-width:85%}
-  #eps{display:flex;flex-wrap:wrap;gap:6px;padding:10px;background:#151519;max-height:28vh;overflow-y:auto}
-  #eps button{background:#2a2a33;color:#eee;border:0;padding:8px 12px;border-radius:6px;font-size:13px}
-  #eps button.active{background:#6c5ce7}
-  #servers{display:flex;gap:6px;padding:8px 10px;background:#111;flex-wrap:wrap}
-  #servers button{background:#2a2a33;color:#eee;border:0;padding:6px 12px;border-radius:6px;font-size:12px}
+  #video{width:100%;height:100%;background:#000;outline:none}
+  #status{position:absolute;top:12px;left:12px;background:rgba(0,0,0,.85);padding:10px 14px;border-radius:8px;font-size:13px;display:none;max-width:85%;z-index:10}
+  #eps{display:flex;flex-wrap:wrap;gap:8px;padding:10px;background:#151519;max-height:30vh;overflow-y:auto;border-top:1px solid #222}
+  #eps button{background:#2a2a33;color:#eee;border:2px solid transparent;padding:10px 16px;border-radius:6px;font-size:13px;cursor:pointer;font-weight:500}
+  #eps button:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.6);background:#3b3b46;transform:scale(1.05)}
+  #eps button.active{background:#6c5ce7;color:#fff;font-weight:700}
+  #servers{display:flex;gap:8px;padding:10px 14px;background:#111;flex-wrap:wrap;border-top:1px solid #222}
+  #servers button{background:#2a2a33;color:#eee;border:2px solid transparent;padding:8px 16px;border-radius:6px;font-size:12px;cursor:pointer}
+  #servers button:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(0,188,148,.5);background:#3b3b46}
   #servers button.active{background:#00b894;color:#000;font-weight:700}
+
+  /* Custom TV Control Bar */
+  #tvControls{display:none;position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:8px 14px;border-radius:10px;gap:8px;z-index:20;align-items:center}
+  #tvControls button{background:#2a2a33;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:16px;cursor:pointer}
+  #tvControls button:focus{outline:none;border-color:#fff;background:#6c5ce7;transform:scale(1.1)}
+  .tv-hint{position:absolute;bottom:14px;right:14px;font-size:11px;color:#777;z-index:20}
+
+  #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
+  #loadMoreBtn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5);transform:scale(1.02)}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17"></script>
 </head>
 <body>
-<h1>WowDrama</h1>
+<h1>
+  <button class="home-btn" onclick="goHome()" tabindex="0">🏠 HOME</button>
+  WowDrama TV
+</h1>
 <div class="search">
-  <input id="q" placeholder="ค้นหาซีรี่ย์..." />
-  <button onclick="doSearch()">ค้นหา</button>
+  <input id="q" placeholder="ค้นหาซีรี่ย์..." tabindex="0" />
+  <button onclick="doSearch()" tabindex="0">ค้นหา</button>
 </div>
 <div id="grid" class="grid">กำลังโหลด...</div>
 
 <div id="player">
   <div class="player-top">
+    <button class="btn-home-top" onclick="goHome()" tabindex="0">🏠 HOME</button>
     <div class="title" id="pTitle">กำลังเล่น</div>
-    <button class="btn-close" onclick="closePlayer()">ปิด</button>
+    <button class="btn-close" onclick="closePlayer()" tabindex="0">ปิด</button>
   </div>
   <div id="videoWrap">
-    <video id="video" controls playsinline></video>
+    <video id="video" controls playsinline tabindex="0"></video>
     <div id="status"></div>
+    <div id="tvControls">
+      <button id="btnRew" tabindex="0">⏪ 10s</button>
+      <button id="btnPlay" tabindex="0">▶</button>
+      <button id="btnFwd" tabindex="0">10s ⏩</button>
+      <button id="btnFS" tabindex="0">⛶ เต็มจอ</button>
+    </div>
+    <div class="tv-hint">รีโมท: ◀▶ เลือก | OK เล่น | Back ออก</div>
   </div>
   <div id="servers"></div>
   <div id="eps"></div>
@@ -193,58 +224,84 @@ app.get('/', (req, res) => {
 <script>
 let currentSlug='', currentEpId='', currentRef='', hls=null;
 let currentSearch='', currentPage=1, loading=false;
+let lastFocusedCard = null;
+
 const grid=document.getElementById('grid'), player=document.getElementById('player'),
       video=document.getElementById('video'), epsBox=document.getElementById('eps'),
       serversBox=document.getElementById('servers'), statusBox=document.getElementById('status'),
-      pTitle=document.getElementById('pTitle');
+      pTitle=document.getElementById('pTitle'), qInput=document.getElementById('q'),
+      tvControls=document.getElementById('tvControls'),
+      btnPlay=document.getElementById('btnPlay'), btnRew=document.getElementById('btnRew'),
+      btnFwd=document.getElementById('btnFwd'), btnFS=document.getElementById('btnFS');
 
 function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox.textContent=m; statusBox.style.display='block'; }
 
-function loadCatalog(search, append=false){
-  if(loading) return;
-  loading = true;
-  if(!append){
-    currentSearch = search || '';
-    currentPage = 1;
-    grid.innerHTML = 'กำลังโหลด...';
-  } else {
-    const b = document.getElementById('loadMoreBtn');
-    if(b) b.textContent = 'กำลังโหลด...';
-  }
-  const params = new URLSearchParams();
-  if(currentSearch) params.set('search', currentSearch);
-  params.set('page', currentPage);
-  fetch('/api/catalog?' + params.toString())
-    .then(r => r.json())
-    .then(data => {
-      loading = false;
-      if(!append) grid.innerHTML = '';
-      (data.metas || []).forEach(m => {
-        const d = document.createElement('div');
-        d.className = 'card';
-        const imgHtml = m.poster ? '<img src="'+m.poster+'" onerror="this.style.display=\\'none\\'">' : '<div class="poster">ไม่มีปก</div>';
-        d.innerHTML = '<div class="poster">'+imgHtml+'</div><div class="t">'+m.name+'</div>';
-        d.onclick = () => openMeta(m.slug);
-        grid.appendChild(d);
-      });
-      let btn = document.getElementById('loadMoreBtn');
-      if(btn) btn.remove();
-      if(data.hasNext){
-        btn = document.createElement('button');
-        btn.id = 'loadMoreBtn';
-        btn.textContent = 'โหลดเพิ่มเติม (หน้า ' + (currentPage + 1) + ')';
-        btn.onclick = () => { currentPage += 1; loadCatalog(currentSearch, true); };
-        grid.appendChild(btn);
-      }
-    })
-    .catch(e => {
-      loading = false;
-      grid.innerHTML = '<div style="padding:20px;color:#e74c3c">Error: '+e.message+'</div>';
-    });
+function isTV(){
+  return /TV|Android TV|SmartTV|BRAVIA|Web0S/i.test(navigator.userAgent) || window.innerWidth > 1200;
 }
 
-function doSearch(){ loadCatalog(document.getElementById('q').value.trim(), false); }
+function loadCatalog(search, append=false){
+  if(loading) return;
+  loading=true;
+  if(!append){
+    currentSearch=search||'';
+    currentPage=1;
+    grid.innerHTML='กำลังโหลด...';
+  }else{
+    const btn=document.getElementById('loadMoreBtn');
+    if(btn) btn.textContent='กำลังโหลด...';
+  }
+  const params=new URLSearchParams();
+  if(currentSearch) params.set('search', currentSearch);
+  params.set('page', currentPage);
+  fetch('/api/catalog?'+params.toString()).then(r=>r.json()).then(data=>{
+    loading=false;
+    if(!append) grid.innerHTML='';
+    if(!append && (!data.metas||!data.metas.length)){
+      grid.innerHTML='<div style="padding:20px;color:#888">ไม่พบรายการ</div>';
+      return;
+    }
+    (data.metas||[]).forEach((m, i)=>{
+      const d=document.createElement('div');
+      d.className='card';
+      d.tabIndex=0;
+      d.setAttribute('role','button');
+      const imgHtml=m.poster?'<img src="'+m.poster+'" onerror="this.style.display=\\'none\\'">':'<div class="poster">ไม่มีปก</div>';
+      d.innerHTML='<div class="poster">'+imgHtml+'</div><div class="t">'+m.name+'</div>';
+      d.onclick=()=>openMeta(m.slug);
+      d.onkeydown=(e)=>{
+        if(e.key==='Enter'){ e.preventDefault(); openMeta(m.slug); }
+      };
+      grid.appendChild(d);
+      if(append && i===0) d.focus();
+    });
+
+    let btn=document.getElementById('loadMoreBtn');
+    if(btn) btn.remove();
+    if(data.hasNext){
+      btn=document.createElement('button');
+      btn.id='loadMoreBtn';
+      btn.textContent='โหลดเพิ่มเติม';
+      btn.tabIndex=0;
+      btn.onclick=()=>{ currentPage+=1; loadCatalog(currentSearch, true); };
+      grid.appendChild(btn);
+    }
+  }).catch(e=>{
+    loading=false;
+    grid.innerHTML='<div style="padding:20px;color:#e74c3c">Error: '+e.message+'</div>';
+  });
+}
+
+function doSearch(){ loadCatalog(qInput.value.trim(), false); }
 loadCatalog('', false);
+
+function goHome(){
+  if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  closePlayer();
+  window.scrollTo(0,0);
+  const firstCard = lastFocusedCard || grid.querySelector('.card');
+  if(firstCard) firstCard.focus();
+}
 
 async function openMeta(slug){
   currentSlug=slug; currentRef='https://wow-drama.com/'+slug+'/';
@@ -254,12 +311,30 @@ async function openMeta(slug){
     const res=await fetch('/api/meta/'+encodeURIComponent(slug)).then(r=>r.json());
     epsBox.innerHTML='';
     if(!res.episodes||!res.episodes.length){ epsBox.innerHTML='<span style="color:#888">ไม่พบตอน</span>'; return; }
-    res.episodes.forEach(ep=>{
-      const b=document.createElement('button'); b.textContent=ep.title; b.dataset.epId=ep.id;
-      b.onclick=()=>{ document.querySelectorAll('#eps button').forEach(x=>x.classList.remove('active')); b.classList.add('active'); playEp(slug,ep.id,ep.title,0); };
+    res.episodes.forEach((ep, i)=>{
+      const b=document.createElement('button');
+      b.textContent=ep.title;
+      b.dataset.epId=ep.id;
+      b.tabIndex=0;
+      b.onclick=()=>{
+        document.querySelectorAll('#eps button').forEach(x=>x.classList.remove('active'));
+        b.classList.add('active');
+        playEp(slug,ep.id,ep.title,0);
+      };
       epsBox.appendChild(b);
+      if(i===0) setTimeout(()=>b.focus(), 200);
     });
   }catch(e){ epsBox.innerHTML='<span style="color:#e74c3c">Error: '+e.message+'</span>'; }
+}
+
+async function enterFullscreen(){
+  try {
+    const el = document.documentElement;
+    if(!document.fullscreenElement){
+      if(el.requestFullscreen) await el.requestFullscreen();
+      else if(video.webkitEnterFullscreen) video.webkitEnterFullscreen(); // iOS/TV fallback
+    }
+  } catch(_) {}
 }
 
 async function playEp(slug, epId, epTitle, serverIdx){
@@ -271,30 +346,113 @@ async function playEp(slug, epId, epTitle, serverIdx){
     if(!res.url){ showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบ m3u8')); return; }
     serversBox.innerHTML='';
     [0,1].forEach(idx=>{
-      const b=document.createElement('button'); b.textContent='Server '+idx;
+      const b=document.createElement('button');
+      b.textContent='Server '+idx;
+      b.tabIndex=0;
       if(idx===serverIdx) b.classList.add('active');
       b.onclick=()=>playEp(slug,epId,epTitle,idx);
       serversBox.appendChild(b);
     });
+
+    // แสดงแถบควบคุม TV
+    if(isTV()) tvControls.style.display='flex';
+
     const proxied='/proxy?url='+encodeURIComponent(res.url)+'&ref='+encodeURIComponent(currentRef)+'&embed='+encodeURIComponent(res.embedUrl||'');
     showStatus('กำลังเล่น...');
+
     if(Hls.isSupported()){
       hls=new Hls({ xhrSetup:(xhr)=>{ xhr.withCredentials=false; } });
       hls.loadSource(proxied); hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED,()=>{ showStatus(''); video.play().catch(()=>{}); });
+      hls.on(Hls.Events.MANIFEST_PARSED, async ()=>{
+        showStatus('');
+        try { await video.play(); } catch(_) {}
+        // Auto Fullscreen บน TV
+        if(isTV()) {
+          await enterFullscreen();
+          setTimeout(()=>{ video.focus(); }, 300);
+        }
+      });
       hls.on(Hls.Events.ERROR,(_,data)=>{ if(data.fatal) showStatus('HLS Error: '+data.type+' / '+data.details); });
     }else{
-      video.src=proxied; video.play().catch(()=>{}); showStatus('');
+      video.src=proxied;
+      video.onloadedmetadata = async ()=>{
+        try { await video.play(); } catch(_) {}
+        if(isTV()) await enterFullscreen();
+        showStatus('');
+      };
     }
   }catch(e){ showStatus('Error: '+e.message); }
 }
-function closePlayer(){ video.pause(); if(hls){hls.destroy();hls=null;} player.style.display='none'; }
+
+function closePlayer(){
+  video.pause();
+  if(hls){hls.destroy();hls=null;}
+  player.style.display='none';
+  tvControls.style.display='none';
+  if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  if(lastFocusedCard) lastFocusedCard.focus();
+}
+
+// TV Control Bar handlers
+btnPlay.onclick = ()=>{ if(video.paused) video.play(); else video.pause(); btnPlay.textContent = video.paused ? '▶' : '⏸'; };
+btnRew.onclick = ()=>{ video.currentTime = Math.max(0, video.currentTime - 10); };
+btnFwd.onclick = ()=>{ video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); };
+btnFS.onclick = ()=>{ if(document.fullscreenElement) document.exitFullscreen(); else enterFullscreen(); };
+
+// Sync play icon
+video.addEventListener('play', ()=>{ btnPlay.textContent='⏸'; });
+video.addEventListener('pause', ()=>{ btnPlay.textContent='▶'; });
+
+// ----- TV Remote Support -----
+document.addEventListener('keydown', (e)=>{
+  // Back / Escape: ปิด Player ถ้าเปิดอยู่
+  if(e.key==='Escape' || e.key==='GoBack' || e.key==='Backspace' || e.keyCode===4){
+    if(player.style.display==='flex'){
+      e.preventDefault();
+      closePlayer();
+      return;
+    }
+  }
+  // Home button
+  if(e.key==='Home' || e.keyCode===3){
+    e.preventDefault();
+    goHome();
+    return;
+  }
+
+  // Media keys (บางรีโมท)
+  if(e.key==='MediaPlayPause'){ e.preventDefault(); if(video.paused) video.play(); else video.pause(); return; }
+  if(e.key==='MediaRewind'){ e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 10); return; }
+  if(e.key==='MediaFastForward'){ e.preventDefault(); video.currentTime = Math.min(video.duration||1e9, video.currentTime + 10); return; }
+
+  // Enter บนช่องค้นหา
+  if(document.activeElement===qInput && e.key==='Enter'){
+    e.preventDefault();
+    doSearch();
+    return;
+  }
+
+  // ปุ่ม LEFT/RIGHT บน Player → กระโดด 10 วิ
+  if(player.style.display==='flex' && !document.activeElement.closest('#tvControls') && !document.activeElement.closest('#eps') && !document.activeElement.closest('#servers')){
+    if(e.key==='ArrowLeft'){ e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 10); return; }
+    if(e.key==='ArrowRight'){ e.preventDefault(); video.currentTime = Math.min(video.duration||1e9, video.currentTime + 10); return; }
+    if(e.key==='ArrowUp' || e.key==='ArrowDown'){ e.preventDefault(); video.focus(); return; }
+  }
+
+  // จำการ์ดที่โฟกัสไว้
+  if(e.key==='ArrowUp' || e.key==='ArrowDown' || e.key==='ArrowLeft' || e.key==='ArrowRight'){
+    const el = document.activeElement;
+    if(el && el.classList && el.classList.contains('card')){
+      lastFocusedCard = el;
+    }
+  }
+});
 </script>
 </body>
 </html>`);
 });
 
-// ---------------- Catalog ----------------
+// ---------------- Catalog (with pagination) ----------------
 app.get('/api/catalog', async (req, res) => {
   try {
     const search = req.query.search;
@@ -316,9 +474,9 @@ app.get('/api/catalog', async (req, res) => {
     const metas = [];
     const seen = new Set();
 
-    $('div.-movie, article.movie, .item-movies, .movies article, .movie-item, .post-item').each((_, el) => {
+    $('div.-movie, article.movie, .item-movies, .movies article, .movie-item, .post-item, .entry-item').each((_, el) => {
       const a = $(el).find('a[href]').first();
-      let href = a.attr('href');
+      let href = a.attr('href') || $(el).find('a[href]').first().attr('href');
       if (!href) return;
       if (href.startsWith('/')) href = BASE_URL + href;
       const slug = href.split('/').filter(Boolean).pop();
@@ -326,7 +484,12 @@ app.get('/api/catalog', async (req, res) => {
       seen.add(slug);
 
       const title = $(el).find('h2, h3, .title, .entry-title').text().trim() || a.attr('title') || $(el).find('img').attr('alt') || slug;
-      let img = $(el).find('img').attr('data-src') || $(el).find('img').attr('data-lazy-src') || $(el).find('img').attr('data-original') || $(el).find('img').attr('data-wpfc-original-src') || $(el).find('img').attr('src') || '';
+      let img =
+        $(el).find('img').attr('data-src') ||
+        $(el).find('img').attr('data-lazy-src') ||
+        $(el).find('img').attr('data-original') ||
+        $(el).find('img').attr('data-wpfc-original-src') ||
+        $(el).find('img').attr('src') || '';
       if (img.startsWith('//')) img = 'https:' + img;
       if (img.startsWith('/')) img = BASE_URL + img;
 
@@ -394,6 +557,7 @@ async function resolveM3u8FromEmbed(embedUrl, pageUrl) {
 
       return `${host}/api/stream/${id}/index.m3u8`;
     }
+
     return '';
   } catch (e) {
     return '';
@@ -417,7 +581,12 @@ app.get('/api/stream/:slug/:epId', async (req, res) => {
       try {
         const raw = await postAjax(
           `${BASE_URL}/wp-admin/admin-ajax.php`,
-          { action: 'miru_get_api_player_url', ep_id: epId, server_idx: String(serverIdx), nonce },
+          {
+            action: 'miru_get_api_player_url',
+            ep_id: epId,
+            server_idx: String(serverIdx),
+            nonce
+          },
           pageUrl
         );
         debug.push({ serverIdx, raw: raw.slice(0, 300) });
@@ -436,7 +605,13 @@ app.get('/api/stream/:slug/:epId', async (req, res) => {
       }
     }
 
-    res.json({ url: finalUrl, embedUrl, nonce, servers: serverList, debug: serverOnly !== null ? debug : undefined });
+    res.json({
+      url: finalUrl,
+      embedUrl,
+      nonce,
+      servers: serverList,
+      debug: serverOnly !== null ? debug : undefined
+    });
   } catch (e) {
     res.json({ url: '', error: e.message });
   }
@@ -535,4 +710,4 @@ app.get('/proxy', async (req, res) => {
 
 // ---------------- Start ----------------
 const PORT = process.env.PORT || 8080;
-app.listen(PORT, () => console.log(`WowDrama Web running on http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`WowDrama Web TV running on http://localhost:${PORT}`));

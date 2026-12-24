@@ -152,6 +152,7 @@ app.get('/', (req, res) => {
   .card .poster{width:100%;aspect-ratio:2/3;background:#26262e;display:flex;align-items:center;justify-content:center;color:#555;font-size:12px}
   .card img{width:100%;height:100%;object-fit:cover;display:block}
   .card .t{padding:8px;font-size:13px;line-height:1.3}
+  #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:0;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
   #player{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:999}
   .player-top{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#111}
   .player-top .title{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:10px}
@@ -191,6 +192,7 @@ app.get('/', (req, res) => {
 
 <script>
 let currentSlug='', currentEpId='', currentRef='', hls=null;
+let currentSearch='', currentPage=1, loading=false;
 const grid=document.getElementById('grid'), player=document.getElementById('player'),
       video=document.getElementById('video'), epsBox=document.getElementById('eps'),
       serversBox=document.getElementById('servers'), statusBox=document.getElementById('status'),
@@ -198,23 +200,51 @@ const grid=document.getElementById('grid'), player=document.getElementById('play
 
 function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox.textContent=m; statusBox.style.display='block'; }
 
-function loadCatalog(search){
-  grid.innerHTML='กำลังโหลด...';
-  const url = search ? '/api/catalog?search='+encodeURIComponent(search) : '/api/catalog';
-  fetch(url).then(r=>r.json()).then(data=>{
-    grid.innerHTML='';
-    if(!data.metas||!data.metas.length){ grid.innerHTML='<div style="padding:20px;color:#888">ไม่พบรายการ</div>'; return; }
-    data.metas.forEach(m=>{
-      const d=document.createElement('div'); d.className='card';
-      const imgHtml = m.poster ? '<img src="'+m.poster+'" onerror="this.style.display=\\'none\\'">' : '<div class="poster">ไม่มีปก</div>';
-      d.innerHTML='<div class="poster">'+imgHtml+'</div><div class="t">'+m.name+'</div>';
-      d.onclick=()=>openMeta(m.slug);
-      grid.appendChild(d);
+function loadCatalog(search, append=false){
+  if(loading) return;
+  loading = true;
+  if(!append){
+    currentSearch = search || '';
+    currentPage = 1;
+    grid.innerHTML = 'กำลังโหลด...';
+  } else {
+    const b = document.getElementById('loadMoreBtn');
+    if(b) b.textContent = 'กำลังโหลด...';
+  }
+  const params = new URLSearchParams();
+  if(currentSearch) params.set('search', currentSearch);
+  params.set('page', currentPage);
+  fetch('/api/catalog?' + params.toString())
+    .then(r => r.json())
+    .then(data => {
+      loading = false;
+      if(!append) grid.innerHTML = '';
+      (data.metas || []).forEach(m => {
+        const d = document.createElement('div');
+        d.className = 'card';
+        const imgHtml = m.poster ? '<img src="'+m.poster+'" onerror="this.style.display=\\'none\\'">' : '<div class="poster">ไม่มีปก</div>';
+        d.innerHTML = '<div class="poster">'+imgHtml+'</div><div class="t">'+m.name+'</div>';
+        d.onclick = () => openMeta(m.slug);
+        grid.appendChild(d);
+      });
+      let btn = document.getElementById('loadMoreBtn');
+      if(btn) btn.remove();
+      if(data.hasNext){
+        btn = document.createElement('button');
+        btn.id = 'loadMoreBtn';
+        btn.textContent = 'โหลดเพิ่มเติม (หน้า ' + (currentPage + 1) + ')';
+        btn.onclick = () => { currentPage += 1; loadCatalog(currentSearch, true); };
+        grid.appendChild(btn);
+      }
+    })
+    .catch(e => {
+      loading = false;
+      grid.innerHTML = '<div style="padding:20px;color:#e74c3c">Error: '+e.message+'</div>';
     });
-  }).catch(e=>{ grid.innerHTML='<div style="padding:20px;color:#e74c3c">Error: '+e.message+'</div>'; });
 }
-function doSearch(){ loadCatalog(document.getElementById('q').value.trim()); }
-loadCatalog('');
+
+function doSearch(){ loadCatalog(document.getElementById('q').value.trim(), false); }
+loadCatalog('', false);
 
 async function openMeta(slug){
   currentSlug=slug; currentRef='https://wow-drama.com/'+slug+'/';
@@ -268,24 +298,48 @@ function closePlayer(){ video.pause(); if(hls){hls.destroy();hls=null;} player.s
 app.get('/api/catalog', async (req, res) => {
   try {
     const search = req.query.search;
-    const url = search ? `${BASE_URL}/?s=${encodeURIComponent(search)}` : `${BASE_URL}/category/the-series-all/`;
+    const page = parseInt(req.query.page, 10) || 1;
+
+    let url;
+    if (search) {
+      url = page > 1
+        ? `${BASE_URL}/page/${page}/?s=${encodeURIComponent(search)}`
+        : `${BASE_URL}/?s=${encodeURIComponent(search)}`;
+    } else {
+      url = page > 1
+        ? `${BASE_URL}/category/the-series-all/page/${page}/`
+        : `${BASE_URL}/category/the-series-all/`;
+    }
+
     const html = await fetchHtml(url);
     const $ = cheerio.load(html);
     const metas = [];
-    $('div.-movie, article.movie, .item-movies, .movies article').each((_, el) => {
-      const a = $(el).find('a').first();
-      const href = a.attr('href') || $(el).find('a[href]').first().attr('href');
+    const seen = new Set();
+
+    $('div.-movie, article.movie, .item-movies, .movies article, .movie-item, .post-item').each((_, el) => {
+      const a = $(el).find('a[href]').first();
+      let href = a.attr('href');
       if (!href) return;
+      if (href.startsWith('/')) href = BASE_URL + href;
       const slug = href.split('/').filter(Boolean).pop();
-      const title = $(el).find('h2, h3, .title').text().trim() || a.attr('title') || $(el).find('img').attr('alt') || 'Unknown';
+      if (!slug || seen.has(slug)) return;
+      seen.add(slug);
+
+      const title = $(el).find('h2, h3, .title, .entry-title').text().trim() || a.attr('title') || $(el).find('img').attr('alt') || slug;
       let img = $(el).find('img').attr('data-src') || $(el).find('img').attr('data-lazy-src') || $(el).find('img').attr('data-original') || $(el).find('img').attr('data-wpfc-original-src') || $(el).find('img').attr('src') || '';
       if (img.startsWith('//')) img = 'https:' + img;
       if (img.startsWith('/')) img = BASE_URL + img;
+
       metas.push({ slug, name: title, poster: img });
     });
-    res.json({ metas });
+
+    const hasNext =
+      $('a.next.page-numbers, a.nextpostslink, .pagination a.next').length > 0 ||
+      metas.length >= 12;
+
+    res.json({ metas, page, hasNext });
   } catch (e) {
-    res.json({ metas: [], error: e.message });
+    res.json({ metas: [], page: 1, hasNext: false, error: e.message });
   }
 });
 
@@ -317,16 +371,12 @@ app.get('/api/meta/:slug', async (req, res) => {
 async function resolveM3u8FromEmbed(embedUrl, pageUrl) {
   try {
     const embedHtml = await fetchHtml(embedUrl, pageUrl);
-
-    // 1) m3u8 ตรงๆ ในหน้า embed
     let m3u8 = findM3u8(embedHtml);
     if (m3u8) return m3u8;
 
-    // 2) videoSources / hostList
     const vsMatch = embedHtml.match(/"videoSources"\s*:\s*\[\s*\{\s*"file"\s*:\s*"([^"]+)"/);
     if (vsMatch) return cleanText(vsMatch[1]);
 
-    // 3) ประกอบ URL จาก id ใน embedUrl
     const idMatch = embedUrl.match(/\/(?:embed|play)\/([A-Za-z0-9_-]+)/);
     if (idMatch && idMatch[1]) {
       const id = idMatch[1];
@@ -344,7 +394,6 @@ async function resolveM3u8FromEmbed(embedUrl, pageUrl) {
 
       return `${host}/api/stream/${id}/index.m3u8`;
     }
-
     return '';
   } catch (e) {
     return '';
@@ -368,12 +417,7 @@ app.get('/api/stream/:slug/:epId', async (req, res) => {
       try {
         const raw = await postAjax(
           `${BASE_URL}/wp-admin/admin-ajax.php`,
-          {
-            action: 'miru_get_api_player_url',
-            ep_id: epId,
-            server_idx: String(serverIdx),
-            nonce
-          },
+          { action: 'miru_get_api_player_url', ep_id: epId, server_idx: String(serverIdx), nonce },
           pageUrl
         );
         debug.push({ serverIdx, raw: raw.slice(0, 300) });
@@ -392,13 +436,7 @@ app.get('/api/stream/:slug/:epId', async (req, res) => {
       }
     }
 
-    res.json({
-      url: finalUrl,
-      embedUrl,
-      nonce,
-      servers: serverList,
-      debug: serverOnly !== null ? debug : undefined
-    });
+    res.json({ url: finalUrl, embedUrl, nonce, servers: serverList, debug: serverOnly !== null ? debug : undefined });
   } catch (e) {
     res.json({ url: '', error: e.message });
   }
@@ -438,7 +476,6 @@ app.get('/proxy', async (req, res) => {
     const embed = req.query.embed || ref;
     if (!target) return res.status(400).send('missing url');
 
-    // ถ้าเป็น m3u8 ของ getplay/ok-hd ให้ส่ง Referer เป็น embedUrl (ตรงกับที่ CDN คาดหวัง)
     const isCdn = target.includes('getplay-cdn.com') || target.includes('ok-hd.com') || target.includes('ok-720.com');
     const headers = {
       'User-Agent': UA,

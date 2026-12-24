@@ -35,7 +35,6 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
     'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
     'Referer': referer,
-    'Origin': BASE_URL,
     'Cookie': cookieJar
   };
   try {
@@ -49,13 +48,9 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
     saveCookies(res.headers && res.headers['set-cookie']);
     return res.body || res;
   } catch (e) {
-    try {
-      const res = await axios.get(url, { headers, timeout: 30000 });
-      saveCookies(res.headers && res.headers['set-cookie']);
-      return res.data;
-    } catch (e2) {
-      throw new Error(`fetchHtml failed: ${e2.message}`);
-    }
+    const res = await axios.get(url, { headers, timeout: 30000 });
+    saveCookies(res.headers && res.headers['set-cookie']);
+    return res.data;
   }
 }
 
@@ -105,14 +100,18 @@ function extractNonce(html) {
 }
 
 function cleanText(t) {
-  return (t || '').replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/\\"/g, '"');
+  return (t || '')
+    .replace(/\\\//g, '/')
+    .replace(/\\u0026/g, '&')
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, '\\');
 }
 
 function findM3u8(text) {
   const s = cleanText(text);
   const pats = [
     /(https?:\/\/getplay-cdn\.com\/api\/stream\/[A-Za-z0-9_-]+\/index\.m3u8)/i,
-    /(https?:\/\/[a-z0-9.-]*ok-720\.com\/api\/stream\/[^\s"'<>]+?\.m3u8(?:\?[^\s"'<>]*)?)/i,
+    /(https?:\/\/[a-z0-9.-]*ok-(?:720|hd)\.com\/api\/stream\/[^\s"'<>]+?\.m3u8(?:\?[^\s"'<>]*)?)/i,
     /(https?:\/\/[^\s"'<>]+\.m3u8(?:\?[^\s"'<>]*)?)/i
   ];
   for (const p of pats) {
@@ -122,12 +121,14 @@ function findM3u8(text) {
   return '';
 }
 
-function findIframe(text) {
-  const s = cleanText(text);
-  const m = s.match(/<iframe[^>]+src=["']([^"']+)["']/i);
-  if (m && m[1]) return m[1];
-  const m2 = s.match(/(https?:\/\/[^\s"'<>]+(?:embed|play)\/[A-Za-z0-9_-]{20,}[^\s"'<>]*)/i);
+function findEmbedUrl(raw) {
+  const s = cleanText(raw);
+  const m1 = s.match(/"url"\s*:\s*"(https?:[^"]+)"/i);
+  if (m1 && m1[1]) return m1[1];
+  const m2 = s.match(/(https?:\/\/(?:[a-z0-9.-]+)?(?:getplay-cdn|ok-hd|ok-720)\.com\/(?:embed|play)\/[A-Za-z0-9_-]+)/i);
   if (m2 && m2[1]) return m2[1];
+  const m3 = s.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+  if (m3 && m3[1]) return m3[1];
   return '';
 }
 
@@ -239,13 +240,13 @@ async function playEp(slug, epId, epTitle, serverIdx){
     const res=await fetch('/api/stream/'+encodeURIComponent(slug)+'/'+encodeURIComponent(epId)+'?server='+serverIdx).then(r=>r.json());
     if(!res.url){ showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบ m3u8')); return; }
     serversBox.innerHTML='';
-    (res.servers||[0,1]).forEach(idx=>{
+    [0,1].forEach(idx=>{
       const b=document.createElement('button'); b.textContent='Server '+idx;
       if(idx===serverIdx) b.classList.add('active');
       b.onclick=()=>playEp(slug,epId,epTitle,idx);
       serversBox.appendChild(b);
     });
-    const proxied='/proxy?url='+encodeURIComponent(res.url)+'&ref='+encodeURIComponent(currentRef);
+    const proxied='/proxy?url='+encodeURIComponent(res.url)+'&ref='+encodeURIComponent(currentRef)+'&embed='+encodeURIComponent(res.embedUrl||'');
     showStatus('กำลังเล่น...');
     if(Hls.isSupported()){
       hls=new Hls({ xhrSetup:(xhr)=>{ xhr.withCredentials=false; } });
@@ -313,6 +314,43 @@ app.get('/api/meta/:slug', async (req, res) => {
 });
 
 // ---------------- Stream ----------------
+async function resolveM3u8FromEmbed(embedUrl, pageUrl) {
+  try {
+    const embedHtml = await fetchHtml(embedUrl, pageUrl);
+
+    // 1) m3u8 ตรงๆ ในหน้า embed
+    let m3u8 = findM3u8(embedHtml);
+    if (m3u8) return m3u8;
+
+    // 2) videoSources / hostList
+    const vsMatch = embedHtml.match(/"videoSources"\s*:\s*\[\s*\{\s*"file"\s*:\s*"([^"]+)"/);
+    if (vsMatch) return cleanText(vsMatch[1]);
+
+    // 3) ประกอบ URL จาก id ใน embedUrl
+    const idMatch = embedUrl.match(/\/(?:embed|play)\/([A-Za-z0-9_-]+)/);
+    if (idMatch && idMatch[1]) {
+      const id = idMatch[1];
+      const host = new URL(embedUrl).origin;
+
+      if (embedUrl.includes('getplay-cdn.com')) {
+        return `${host}/api/stream/${id}/index.m3u8`;
+      }
+
+      const tokenMatch = embedHtml.match(/token["']?\s*[:=]\s*["']([^"']+)["']/i);
+      const expiresMatch = embedHtml.match(/expires["']?\s*[:=]\s*["']?(\d+)["']?/i);
+      if (tokenMatch && tokenMatch[1]) {
+        return `${host}/api/stream/${id}/playerlist.m3u8?token=${tokenMatch[1]}&expires=${expiresMatch ? expiresMatch[1] : ''}&parent=wow-drama.com`;
+      }
+
+      return `${host}/api/stream/${id}/index.m3u8`;
+    }
+
+    return '';
+  } catch (e) {
+    return '';
+  }
+}
+
 app.get('/api/stream/:slug/:epId', async (req, res) => {
   try {
     const { slug, epId } = req.params;
@@ -321,62 +359,34 @@ app.get('/api/stream/:slug/:epId', async (req, res) => {
     const html = await fetchHtml(pageUrl);
     const nonce = extractNonce(html);
 
-    const serverList = serverOnly !== null ? [serverOnly] : [0, 1, 2, 3];
+    const serverList = serverOnly !== null ? [serverOnly] : [0, 1];
     let finalUrl = '';
+    let embedUrl = '';
     let debug = [];
 
     for (const serverIdx of serverList) {
       try {
-        const actions = [
-          { action: 'miru_get_api_player_url', ep_id: epId, server_idx: String(serverIdx), nonce },
-          { action: 'miru_get_api_player_url', post_id: epId, server_idx: String(serverIdx), nonce },
-          { action: 'miru_custom_player', post_id: epId },
-          { action: 'get_player_url', ep_id: epId, server_idx: String(serverIdx), nonce }
-        ];
+        const raw = await postAjax(
+          `${BASE_URL}/wp-admin/admin-ajax.php`,
+          {
+            action: 'miru_get_api_player_url',
+            ep_id: epId,
+            server_idx: String(serverIdx),
+            nonce
+          },
+          pageUrl
+        );
+        debug.push({ serverIdx, raw: raw.slice(0, 300) });
 
-        for (const body of actions) {
-          const raw = await postAjax(`${BASE_URL}/wp-admin/admin-ajax.php`, body, pageUrl);
-          debug.push({ serverIdx, action: body.action, len: raw.length, sample: raw.slice(0, 200) });
+        let m3u8 = findM3u8(raw);
+        if (m3u8) { finalUrl = m3u8; break; }
 
-          let m3u8 = findM3u8(raw);
+        embedUrl = findEmbedUrl(raw);
+        if (embedUrl) {
+          debug.push({ serverIdx, embedUrl });
+          m3u8 = await resolveM3u8FromEmbed(embedUrl, pageUrl);
           if (m3u8) { finalUrl = m3u8; break; }
-
-          const iframe = findIframe(raw);
-          if (iframe) {
-            debug.push({ serverIdx, iframe });
-            try {
-              const embedHtml = await fetchHtml(iframe, pageUrl);
-              m3u8 = findM3u8(embedHtml);
-              if (m3u8) { finalUrl = m3u8; break; }
-
-              const vsMatch = embedHtml.match(/"videoSources"\s*:\s*\[\s*\{\s*"file"\s*:\s*"([^"]+)"/);
-              if (vsMatch) { finalUrl = cleanText(vsMatch[1]); break; }
-
-              const hostMatch = embedHtml.match(/"hostList"\s*:\s*(\{[^}]+\})/);
-              if (hostMatch) {
-                const hostObj = JSON.parse(hostMatch[1]);
-                const firstHost = Object.values(hostObj)[0];
-                if (firstHost) {
-                  finalUrl = `${firstHost}/api/stream/${epId}/index.m3u8`;
-                  break;
-                }
-              }
-            } catch (_) {}
-          }
-
-          const jsonUrls = raw.match(/"(?:url|file|src)"\s*:\s*"(https?:[^"]+)"/g);
-          if (jsonUrls) {
-            for (const u of jsonUrls) {
-              const clean = cleanText(u);
-              if (clean.includes('.m3u8')) {
-                finalUrl = clean.match(/(https?:[^"]+)/)[1];
-                break;
-              }
-            }
-            if (finalUrl) break;
-          }
         }
-        if (finalUrl) break;
       } catch (e) {
         debug.push({ serverIdx, error: e.message });
       }
@@ -384,6 +394,7 @@ app.get('/api/stream/:slug/:epId', async (req, res) => {
 
     res.json({
       url: finalUrl,
+      embedUrl,
       nonce,
       servers: serverList,
       debug: serverOnly !== null ? debug : undefined
@@ -424,14 +435,20 @@ app.get('/proxy', async (req, res) => {
   try {
     const target = req.query.url;
     const ref = req.query.ref || (BASE_URL + '/');
+    const embed = req.query.embed || ref;
     if (!target) return res.status(400).send('missing url');
+
+    // ถ้าเป็น m3u8 ของ getplay/ok-hd ให้ส่ง Referer เป็น embedUrl (ตรงกับที่ CDN คาดหวัง)
+    const isCdn = target.includes('getplay-cdn.com') || target.includes('ok-hd.com') || target.includes('ok-720.com');
     const headers = {
       'User-Agent': UA,
-      'Referer': ref,
-      'Origin': BASE_URL,
+      'Referer': isCdn ? embed : ref,
+      'Origin': isCdn ? new URL(embed).origin : BASE_URL,
       'Accept': '*/*',
-      'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8'
+      'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
+      'Cookie': cookieJar
     };
+
     const r = await axios.get(target, {
       responseType: 'stream',
       headers,
@@ -439,32 +456,37 @@ app.get('/proxy', async (req, res) => {
       maxRedirects: 5,
       validateStatus: () => true
     });
+
     const ct = r.headers['content-type'] || '';
     const isM3u8 = target.includes('.m3u8') || ct.includes('mpegurl') || ct.includes('m3u8');
+
     if (isM3u8) {
       const chunks = [];
       for await (const c of r.data) chunks.push(c);
       const text = Buffer.concat(chunks).toString('utf8');
       const base = new URL(target);
+
       const rewrite = (line) => {
         line = line.trim();
         if (!line) return line;
         if (line.startsWith('#EXT-X-KEY') || line.startsWith('#EXT-X-MAP')) {
           return line.replace(/URI="([^"]+)"/g, (_, u) => {
             const abs = new URL(u, base).toString();
-            return `URI="/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(ref)}"`;
+            return `URI="/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(ref)}&embed=${encodeURIComponent(embed)}"`;
           });
         }
         if (line.startsWith('#')) return line;
         const abs = new URL(line, base).toString();
-        return `/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(ref)}`;
+        return `/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(ref)}&embed=${encodeURIComponent(embed)}`;
       };
+
       const rewritten = text.split('\n').map(rewrite).join('\n');
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'no-cache');
       return res.send(rewritten);
     }
+
     res.setHeader('Content-Type', ct || 'video/mp2t');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -474,5 +496,6 @@ app.get('/proxy', async (req, res) => {
   }
 });
 
+// ---------------- Start ----------------
 const PORT = process.env.PORT || 8080;
 app.listen(PORT, () => console.log(`WowDrama Web running on http://localhost:${PORT}`));

@@ -10,6 +10,36 @@ app.use(cors());
 const BASE_URL = 'https://wow-drama.com';
 const UA = 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 
+// ---------------- Memory Cache ----------------
+const cache = new Map();
+const CACHE_TTL = 5 * 60 * 1000; // 5 นาที
+
+function getCache(key) {
+  const item = cache.get(key);
+  if (!item) return null;
+  if (Date.now() > item.expires) { cache.delete(key); return null; }
+  return item.data;
+}
+function setCache(key, data, ttl = CACHE_TTL) {
+  cache.set(key, { data, expires: Date.now() + ttl });
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of cache.entries()) {
+    if (now > v.expires) cache.delete(k);
+  }
+}, 10 * 60 * 1000);
+
+// HTTP Cache-Control middleware
+app.use('/api/catalog', (req, res, next) => {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  next();
+});
+app.use('/api/meta', (req, res, next) => {
+  res.setHeader('Cache-Control', 'public, max-age=600');
+  next();
+});
+
 // ---------------- Cookie & HTTP ----------------
 let cookieJar = '';
 
@@ -37,6 +67,18 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
     'Referer': referer,
     'Cookie': cookieJar
   };
+
+  // 1) ลอง axios ตรงๆ ก่อน (เร็ว)
+  try {
+    const res = await axios.get(url, { headers, timeout: 15000, maxRedirects: 5, validateStatus: () => true });
+    saveCookies(res.headers && res.headers['set-cookie']);
+    const html = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+    if (html.length > 10000 && (html.includes('miru-ep') || html.includes('movie') || html.includes('episode'))) {
+      return html;
+    }
+  } catch (_) {}
+
+  // 2) fallback cloudscraper (ช้า แต่ bypass Cloudflare ได้)
   try {
     const res = await cloudscraper({
       uri: url, method: 'GET', headers, timeout: 30000, resolveWithFullResponse: true
@@ -44,9 +86,13 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
     saveCookies(res.headers && res.headers['set-cookie']);
     return res.body || res;
   } catch (e) {
-    const res = await axios.get(url, { headers, timeout: 30000, maxRedirects: 5, validateStatus: () => true });
-    saveCookies(res.headers && res.headers['set-cookie']);
-    return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+    // 3) fallback axios อีกครั้ง
+    try {
+      const res = await axios.get(url, { headers, timeout: 20000, maxRedirects: 5, validateStatus: () => true });
+      return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+    } catch (e2) {
+      throw new Error('fetchHtml failed: ' + e2.message);
+    }
   }
 }
 
@@ -137,31 +183,25 @@ app.get('/', (req, res) => {
   .search input:focus{outline:none;border-color:#6c5ce7}
   .search button{padding:10px 14px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-weight:600;cursor:pointer}
   .search button:focus{outline:none;border-color:#fff}
-
   #catTabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
   .cat-tab{background:#2a2a33;color:#eee;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
   .cat-tab:focus{outline:none;border-color:#fff;background:#3b3b46;transform:scale(1.05)}
   .cat-tab.active{background:#6c5ce7;color:#fff}
-
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
   .card{background:#1b1b20;border-radius:10px;overflow:hidden;cursor:pointer;border:3px solid transparent;transition:transform .15s,border-color .15s}
   .card:focus{outline:none;border-color:#6c5ce7;transform:scale(1.05);box-shadow:0 0 0 4px rgba(108,92,231,.4);z-index:1}
   .card .poster{width:100%;aspect-ratio:2/3;background:#26262e;display:flex;align-items:center;justify-content:center;color:#555;font-size:12px;position:relative;overflow:hidden}
   .card img{width:100%;height:100%;object-fit:cover;display:block}
   .card .t{padding:8px;font-size:13px;line-height:1.3}
-
-  /* Badges */
   .card .lang-badge{position:absolute;top:6px;right:6px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;color:#fff;z-index:2;box-shadow:0 2px 6px rgba(0,0,0,.4)}
   .card .lang-badge.dub{background:#1e88e5}
   .card .lang-badge.sub{background:#10b981}
   .card .status-badge{position:absolute;top:6px;left:6px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;color:#fff;z-index:2;box-shadow:0 2px 6px rgba(0,0,0,.4)}
   .card .status-badge.finished{background:#e53935}
   .card .status-badge.ongoing{background:#f39c12}
-
   #player{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:999}
   #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center}
   #video{width:100%;height:100%;background:#000;outline:none;object-fit:contain}
-
   #floatingBar{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;z-index:30;pointer-events:none}
   body.is-fullscreen #floatingBar, body.is-fullscreen #tvControls, body.is-fullscreen #status { display:none !important; }
   #floatingBar button{pointer-events:auto;background:rgba(0,0,0,.75);color:#fff;border:2px solid transparent;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px)}
@@ -170,21 +210,16 @@ app.get('/', (req, res) => {
   #btnHomePlay{background:rgba(108,92,231,.9) !important}
   .pTitle{color:#fff;font-size:14px;font-weight:600;background:rgba(0,0,0,.65);padding:8px 14px;border-radius:10px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
   #status{position:absolute;top:70px;left:14px;background:rgba(0,0,0,.85);padding:10px 14px;border-radius:8px;font-size:13px;display:none;max-width:85%;z-index:20}
-
   #bottomPanel{background:#111;border-top:1px solid #222;max-height:34vh;overflow-y:auto}
   #eps{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px}
   #eps button{background:#2a2a33;color:#eee;border:2px solid transparent;padding:10px 16px;border-radius:6px;font-size:13px;cursor:pointer;font-weight:500}
   #eps button:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.6);background:#3b3b46;transform:scale(1.05)}
   #eps button.active{background:#6c5ce7;color:#fff;font-weight:700}
-
   #tvControls{display:none;position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:8px 14px;border-radius:10px;gap:8px;z-index:25;align-items:center}
   #tvControls button{background:#2a2a33;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:15px;cursor:pointer}
   #tvControls button:focus{outline:none;border-color:#fff;background:#6c5ce7;transform:scale(1.1)}
-
   #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
   #loadMoreBtn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5)}
-
-  /* History Modal */
   #historyModal{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:2000;flex-direction:column;padding:14px;overflow-y:auto}
   .hist-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap}
   .hist-head h2{margin:0;font-size:20px}
@@ -275,7 +310,6 @@ const grid=document.getElementById('grid'), player=document.getElementById('play
 function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox.textContent=m; statusBox.style.display='block'; }
 function isTV(){ return /TV|Android TV|SmartTV|BRAVIA|Web0S/i.test(navigator.userAgent) || window.innerWidth > 1200; }
 
-// ---------------- HISTORY ----------------
 const HIST_KEY = 'wowdrama_history_v1';
 function getHistory(){ try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch(_) { return []; } }
 function saveHistory(list){ try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch(_) {} }
@@ -328,7 +362,6 @@ function openHistory(){
 function closeHistory(){ historyModal.style.display = 'none'; }
 function clearHistory(){ if (confirm('ล้างประวัติการดูทั้งหมด?')){ saveHistory([]); openHistory(); } }
 
-// ---------------- Catalog ----------------
 function loadCatalog(search, append=false){
   if(loading) return;
   loading=true;
@@ -350,7 +383,7 @@ function loadCatalog(search, append=false){
       else if (m.lang === 'sub') badges += '<span class="lang-badge sub">ซับไทย</span>';
       if (m.status === 'finished') badges += '<span class="status-badge finished">จบแล้ว</span>';
       else if (m.status === 'ongoing') badges += '<span class="status-badge ongoing">กำลังฉาย</span>';
-      const imgHtml=m.poster?'<img src="'+m.poster+'" onerror="this.style.display=\\'none\\'">':'<div class="poster">ไม่มีปก</div>';
+      const imgHtml=m.poster?'<img src="'+m.poster+'" loading="lazy" onerror="this.style.display=\\'none\\'">':'<div class="poster">ไม่มีปก</div>';
       d.innerHTML='<div class="poster">'+badges+imgHtml+'</div><div class="t">'+m.name+'</div>';
       d.onclick=()=>openMeta(m.slug, 1, m.name, m.poster);
       d.onkeydown=(e)=>{ if(e.key==='Enter'){ e.preventDefault(); openMeta(m.slug, 1, m.name, m.poster); } };
@@ -538,20 +571,31 @@ app.get('/proxy-img', async (req, res) => {
     if (target.startsWith('//')) target = 'https:' + target;
     try { target = new URL(target).toString(); } catch(_) {}
 
+    // cache รูปใน memory สั้นๆ 10 นาที
+    const imgKey = 'img:' + target;
+    const cachedImg = getCache(imgKey);
+    if (cachedImg) {
+      res.setHeader('Content-Type', cachedImg.ct);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.send(cachedImg.buf);
+    }
+
     const r = await axios.get(target, {
-      responseType: 'stream',
+      responseType: 'arraybuffer',
       headers: {
         'User-Agent': UA, 'Referer': BASE_URL + '/', 'Origin': BASE_URL,
         'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
         'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8'
       },
-      timeout: 30000, maxRedirects: 5, validateStatus: () => true
+      timeout: 20000, maxRedirects: 5, validateStatus: () => true
     });
     const ct = r.headers['content-type'] || 'image/webp';
+    const buf = Buffer.from(r.data);
+    setCache(imgKey, { ct, buf }, 10 * 60 * 1000);
     res.setHeader('Content-Type', ct);
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
     res.setHeader('Access-Control-Allow-Origin', '*');
-    r.data.pipe(res);
+    res.send(buf);
   } catch (e) {
     res.status(500).send('img proxy error: ' + e.message);
   }
@@ -564,14 +608,16 @@ app.get('/api/catalog', async (req, res) => {
     const cat = req.query.cat || '/category/the-series-all/';
     const page = parseInt(req.query.page, 10) || 1;
 
+    const cacheKey = `catalog:${cat}:${search || ''}:${page}`;
+    const cached = getCache(cacheKey);
+    if (cached) return res.json(cached);
+
     let url;
     if (search) {
       url = `${BASE_URL}/?s=${encodeURIComponent(search)}` + (page > 1 ? `&paged=${page}` : '');
     } else {
       const cleanCat = cat.startsWith('/') ? cat : '/' + cat;
-      url = page > 1
-        ? `${BASE_URL}${cleanCat}page/${page}/`
-        : `${BASE_URL}${cleanCat}`;
+      url = page > 1 ? `${BASE_URL}${cleanCat}page/${page}/` : `${BASE_URL}${cleanCat}`;
     }
 
     const html = await fetchHtml(url);
@@ -579,7 +625,6 @@ app.get('/api/catalog', async (req, res) => {
     const metas = [];
     const seen = new Set();
 
-    // WowDrama ใช้ div.-movie เป็นหลัก
     $('div.-movie, article.movie, .item-movies').each((_, el) => {
       const a = $(el).find('a[href*="/"]').first();
       const href = a.attr('href');
@@ -596,7 +641,6 @@ app.get('/api/catalog', async (req, res) => {
 
       const title = $(el).find('h2, h3, .title').text().trim() || a.attr('title') || imgTag.attr('alt') || slug;
 
-      // ตรวจป้ายภาษา: lang-badge dub/sub
       let lang = '';
       const badge = $(el).find('.lang-badge, .badge, span').filter((_, b) => {
         const t = $(b).text();
@@ -608,7 +652,6 @@ app.get('/api/catalog', async (req, res) => {
         else if (t.includes('ซับ')) lang = 'sub';
       }
 
-      // ตรวจสถานะ: จบแล้ว / กำลังฉาย
       let status = '';
       const statusEl = $(el).find('.status, .ep-status, span').filter((_, b) => {
         const t = $(b).text();
@@ -627,7 +670,9 @@ app.get('/api/catalog', async (req, res) => {
     });
 
     const hasNext = $('.pagination a.next, a.next.page-numbers').length > 0 || metas.length >= 12;
-    res.json({ metas, page, hasNext, cat });
+    const result = { metas, page, hasNext, cat };
+    setCache(cacheKey, result);
+    res.json(result);
   } catch (e) {
     res.json({ metas: [], page: 1, hasNext: false, error: e.message });
   }
@@ -637,6 +682,10 @@ app.get('/api/catalog', async (req, res) => {
 app.get('/api/meta/:slug', async (req, res) => {
   try {
     const slug = req.params.slug;
+    const cacheKey = `meta:${slug}`;
+    const cached = getCache(cacheKey);
+    if (cached) return res.json(cached);
+
     const pageUrl = `${BASE_URL}/${slug}/`;
     const html = await fetchHtml(pageUrl);
     const $ = cheerio.load(html);
@@ -655,7 +704,9 @@ app.get('/api/meta/:slug', async (req, res) => {
     });
 
     episodes.sort((a, b) => parseInt(a.ep) - parseInt(b.ep));
-    res.json({ episodes, total: episodes.length });
+    const result = { episodes, total: episodes.length };
+    setCache(cacheKey, result);
+    res.json(result);
   } catch (e) {
     res.json({ episodes: [], total: 0, error: e.message });
   }
@@ -686,11 +737,14 @@ async function resolveM3u8FromEmbed(embedUrl, pageUrl) {
 app.get('/api/stream/:slug/:epNum', async (req, res) => {
   try {
     const { slug, epNum } = req.params;
+    const cacheKey = `stream:${slug}:${epNum}`;
+    const cached = getCache(cacheKey);
+    if (cached) return res.json(cached);
+
     const pageUrl = `${BASE_URL}/${slug}/`;
     const html = await fetchHtml(pageUrl);
     const nonce = extractNonce(html);
 
-    // ดึง epId จากหน้าดู
     const $ = cheerio.load(html);
     let epId = '';
     $('div.miru-ep-btn[data-ep-id], span.episode[episode-id], .mp-ep-btn[data-id]').each((_, el) => {
@@ -719,12 +773,14 @@ app.get('/api/stream/:slug/:epNum', async (req, res) => {
       } catch (_) {}
     }
 
-    res.json({
+    const result = {
       url: finalUrl,
       embedUrl,
       referer: pageUrl,
       error: finalUrl ? undefined : 'ไม่พบลิงก์วิดีโอ'
-    });
+    };
+    if (finalUrl) setCache(cacheKey, result, 2 * 60 * 1000); // 2 นาที
+    res.json(result);
   } catch (e) {
     res.json({ url: '', error: e.message });
   }
@@ -779,5 +835,63 @@ app.get('/proxy', async (req, res) => {
   }
 });
 
+// ---------------- Warm Cache ----------------
+async function warmCache() {
+  try {
+    console.log('Warming cache...');
+    const cat = '/category/the-series-all/';
+    const html = await fetchHtml(`${BASE_URL}${cat}`);
+    const $ = cheerio.load(html);
+    const metas = [];
+    const seen = new Set();
+    $('div.-movie, article.movie, .item-movies').each((_, el) => {
+      const a = $(el).find('a[href*="/"]').first();
+      const href = a.attr('href');
+      if (!href) return;
+      const slug = href.split('/').filter(Boolean).pop();
+      if (!slug || seen.has(slug)) return;
+      seen.add(slug);
+      const imgTag = $(el).find('img').first();
+      let img = imgTag.attr('data-src') || imgTag.attr('data-lazy-src') || imgTag.attr('src') || '';
+      if (img.startsWith('//')) img = 'https:' + img;
+      if (img.startsWith('/')) img = BASE_URL + img;
+      try { img = new URL(img).toString(); } catch(_) {}
+      const title = $(el).find('h2, h3, .title').text().trim() || a.attr('title') || imgTag.attr('alt') || slug;
+      let lang = '';
+      const badge = $(el).find('.lang-badge, .badge, span').filter((_, b) => {
+        const t = $(b).text();
+        return t.includes('พากย์') || t.includes('ซับ');
+      }).first();
+      if (badge.length) {
+        const t = badge.text();
+        if (t.includes('พากย์')) lang = 'dub';
+        else if (t.includes('ซับ')) lang = 'sub';
+      }
+      let status = '';
+      const statusEl = $(el).find('.status, .ep-status, span').filter((_, b) => {
+        const t = $(b).text();
+        return t.includes('จบแล้ว') || t.includes('กำลังฉาย') || t.includes('จบ');
+      }).first();
+      if (statusEl.length) {
+        const t = statusEl.text();
+        if (t.includes('จบ')) status = 'finished';
+        else if (t.includes('กำลังฉาย')) status = 'ongoing';
+      }
+      metas.push({
+        slug, name: title, lang, status,
+        poster: '/proxy-img?url=' + encodeURIComponent(img)
+      });
+    });
+    setCache(`catalog:${cat}::1`, { metas, page: 1, hasNext: true, cat });
+    console.log('Cache warmed:', metas.length, 'items');
+  } catch (e) {
+    console.log('Warm cache failed:', e.message);
+  }
+}
+
+// ---------------- Start ----------------
 const PORT = process.env.PORT || 8080;
-app.listen(PORT, () => console.log(`WowDrama Web TV running on http://localhost:${PORT}`));
+app.listen(PORT, () => {
+  console.log(`WowDrama Web TV running on http://localhost:${PORT}`);
+  warmCache();
+});

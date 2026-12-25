@@ -235,6 +235,12 @@ app.get('/', (req, res) => {
   .hist-prog{height:4px;background:#333;border-radius:2px;overflow:hidden}
   .hist-prog > div{height:100%;background:linear-gradient(90deg,#e84393,#ff6b9d)}
   .hist-empty{text-align:center;color:#777;padding:40px 20px;font-size:14px}
+
+  /* ============ Auto Fullscreen Layout ============ */
+  body.is-fullscreen #videoWrap{position:fixed;inset:0;z-index:9999}
+  body.is-fullscreen #video{width:100vw;height:100vh;object-fit:contain}
+  body.is-fullscreen #bottomPanel{display:none !important}
+  body.is-fullscreen{padding:0;overflow:hidden}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17"></script>
 </head>
@@ -307,6 +313,33 @@ const grid=document.getElementById('grid'), player=document.getElementById('play
 
 function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox.textContent=m; statusBox.style.display='block'; }
 function isTV(){ return /TV|Android TV|SmartTV|BRAVIA|Web0S/i.test(navigator.userAgent) || window.innerWidth > 1200; }
+
+// ================= AUTO FULLSCREEN =================
+async function autoFullscreen(){
+  try {
+    if(document.fullscreenElement) return;
+    const el = document.documentElement;
+    if(el.requestFullscreen){
+      await el.requestFullscreen({ navigationUI: 'hide' }).catch(()=>{});
+    }
+    if(!document.fullscreenElement && video.webkitEnterFullscreen){
+      video.webkitEnterFullscreen();
+    }
+    if(screen.orientation && screen.orientation.lock){
+      screen.orientation.lock('landscape').catch(()=>{});
+    }
+    document.body.classList.add('is-fullscreen');
+  } catch(_) {}
+}
+
+async function enterFullscreen(){ await autoFullscreen(); }
+
+function exitFullscreen(){
+  if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  if(screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+  document.body.classList.remove('is-fullscreen');
+}
+// ===================================================
 
 const HIST_KEY = 'wowdrama_history_v1';
 function getHistory(){ try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch(_) { return []; } }
@@ -417,7 +450,7 @@ function goHome(){
   video.removeAttribute('src');
   player.style.display='none'; tvControls.style.display='none';
   closeHistory();
-  if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  exitFullscreen();
   setTimeout(()=>{
     window.scrollTo({top:0, behavior:'instant'});
     const firstCard = lastFocusedCard || grid.querySelector('.card');
@@ -429,10 +462,7 @@ function backToEpisodes(){
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
   try { video.removeAttribute('src'); video.load(); } catch(_) {}
-  if(document.fullscreenElement){
-    document.exitFullscreen().catch(()=>{});
-    document.body.classList.remove('is-fullscreen');
-  }
+  exitFullscreen();
   video.style.display = 'none';
   showStatus('เลือกตอนที่ต้องการเล่นด้านล่าง');
   const active = epsBox.querySelector('button.active') || epsBox.querySelector('button');
@@ -474,21 +504,6 @@ async function openMeta(slug, startEp=1, seriesName='', poster=''){
   }catch(e){ epsBox.innerHTML='<span style="color:#e74c3c">Error: '+e.message+'</span>'; }
 }
 
-async function enterFullscreen(){
-  try {
-    const el = document.documentElement;
-    if(!document.fullscreenElement){
-      if(el.requestFullscreen) await el.requestFullscreen();
-      else if(video.webkitEnterFullscreen) video.webkitEnterFullscreen();
-    }
-    document.body.classList.add('is-fullscreen');
-  } catch(_) {}
-}
-function exitFullscreen(){
-  if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
-  document.body.classList.remove('is-fullscreen');
-}
-
 async function playEp(slug, epNum, epTitle){
   currentEpNum=epNum; pTitle.textContent=(epTitle||('ตอนที่ '+epNum));
   video.style.display = '';
@@ -505,15 +520,17 @@ async function playEp(slug, epNum, epTitle){
       hls=new Hls({ xhrSetup:(xhr)=>{ xhr.withCredentials=false; } });
       hls.loadSource(proxied); hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, async ()=>{
-        showStatus(''); try { await video.play(); } catch(_) {}
-        if(isTV()){ await enterFullscreen(); setTimeout(()=>{ video.focus(); }, 300); }
+        showStatus('');
+        try { await video.play(); } catch(_) {}
+        await autoFullscreen();
+        setTimeout(()=>{ try{video.focus();}catch(_){} }, 300);
       });
       hls.on(Hls.Events.ERROR,(_,data)=>{ if(data.fatal) showStatus('HLS Error: '+data.type+' / '+data.details); });
     }else{
       video.src=proxied;
       video.onloadedmetadata = async ()=>{
         try { await video.play(); } catch(_) {}
-        if(isTV()) await enterFullscreen();
+        await autoFullscreen();
         showStatus('');
       };
       video.onerror = ()=> showStatus('เล่นวิดีโอไม่ได้ (MIME/format)');
@@ -527,7 +544,11 @@ btnPlay.onclick = ()=>{ if(video.paused) video.play(); else video.pause(); };
 btnRew.onclick = ()=>{ video.currentTime = Math.max(0, video.currentTime - 10); };
 btnFwd.onclick = ()=>{ video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); };
 btnFS.onclick = ()=>{ if(document.fullscreenElement) exitFullscreen(); else enterFullscreen(); };
-video.addEventListener('play', ()=>{ btnPlay.textContent='⏸'; });
+
+video.addEventListener('play', async ()=>{
+  btnPlay.textContent='⏸';
+  if(!document.fullscreenElement) await autoFullscreen();
+});
 video.addEventListener('pause', ()=>{ btnPlay.textContent='▶'; });
 
 document.addEventListener('fullscreenchange', ()=>{
@@ -651,7 +672,7 @@ app.get('/api/catalog', async (req, res) => {
 
       metas.push({
         slug, name: title, lang, status,
-        poster: img  // ✅ ใช้ URL รูปตรง (ไม่ผ่าน proxy-img)
+        poster: img
       });
     });
 

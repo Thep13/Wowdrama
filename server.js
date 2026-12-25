@@ -12,7 +12,7 @@ const UA = 'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML,
 
 // ---------------- Memory Cache ----------------
 const cache = new Map();
-const CACHE_TTL = 5 * 60 * 1000; // 5 นาที
+const CACHE_TTL = 5 * 60 * 1000;
 
 function getCache(key) {
   const item = cache.get(key);
@@ -30,7 +30,6 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000);
 
-// HTTP Cache-Control middleware
 app.use('/api/catalog', (req, res, next) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   next();
@@ -68,17 +67,15 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
     'Cookie': cookieJar
   };
 
-  // 1) ลอง axios ตรงๆ ก่อน (เร็ว)
   try {
     const res = await axios.get(url, { headers, timeout: 15000, maxRedirects: 5, validateStatus: () => true });
     saveCookies(res.headers && res.headers['set-cookie']);
     const html = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
-    if (html.length > 10000 && (html.includes('miru-ep') || html.includes('movie') || html.includes('episode'))) {
+    if (html.length > 10000 && (html.includes('miru-ep') || html.includes('movie') || html.includes('episode') || html.includes('list-movie'))) {
       return html;
     }
   } catch (_) {}
 
-  // 2) fallback cloudscraper (ช้า แต่ bypass Cloudflare ได้)
   try {
     const res = await cloudscraper({
       uri: url, method: 'GET', headers, timeout: 30000, resolveWithFullResponse: true
@@ -86,7 +83,6 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
     saveCookies(res.headers && res.headers['set-cookie']);
     return res.body || res;
   } catch (e) {
-    // 3) fallback axios อีกครั้ง
     try {
       const res = await axios.get(url, { headers, timeout: 20000, maxRedirects: 5, validateStatus: () => true });
       return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
@@ -169,6 +165,8 @@ app.get('/', (req, res) => {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>WowDrama TV</title>
+<link rel="preconnect" href="https://wow-drama.com" crossorigin>
+<link rel="dns-prefetch" href="https://wow-drama.com">
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
@@ -341,7 +339,7 @@ function openHistory(){
       const pct = h.total > 0 ? Math.min(100, Math.round((h.ep / h.total) * 100)) : 0;
       const d = document.createElement('div');
       d.className = 'hist-item'; d.tabIndex = 0;
-      const posterHtml = h.poster ? '<img src="'+h.poster+'" onerror="this.style.display=\\'none\\'">' : '<div style="width:60px;height:80px;background:#333;border-radius:6px"></div>';
+      const posterHtml = h.poster ? '<img src="'+h.poster+'" loading="lazy" decoding="async" onerror="this.style.display=\\'none\\'">' : '<div style="width:60px;height:80px;background:#333;border-radius:6px"></div>';
       d.innerHTML = posterHtml +
         '<div class="hist-info">' +
           '<h3>'+h.name+'</h3>' +
@@ -383,7 +381,7 @@ function loadCatalog(search, append=false){
       else if (m.lang === 'sub') badges += '<span class="lang-badge sub">ซับไทย</span>';
       if (m.status === 'finished') badges += '<span class="status-badge finished">จบแล้ว</span>';
       else if (m.status === 'ongoing') badges += '<span class="status-badge ongoing">กำลังฉาย</span>';
-      const imgHtml=m.poster?'<img src="'+m.poster+'" loading="lazy" onerror="this.style.display=\\'none\\'">':'<div class="poster">ไม่มีปก</div>';
+      const imgHtml=m.poster?'<img src="'+m.poster+'" loading="lazy" decoding="async" onerror="this.style.display=\\'none\\'">':'<div class="poster">ไม่มีปก</div>';
       d.innerHTML='<div class="poster">'+badges+imgHtml+'</div><div class="t">'+m.name+'</div>';
       d.onclick=()=>openMeta(m.slug, 1, m.name, m.poster);
       d.onkeydown=(e)=>{ if(e.key==='Enter'){ e.preventDefault(); openMeta(m.slug, 1, m.name, m.poster); } };
@@ -562,7 +560,7 @@ document.addEventListener('keydown', (e)=>{
 </html>`);
 });
 
-// ---------------- Image Proxy ----------------
+// ---------------- Image Proxy (fallback ถ้ารูปไม่ขึ้น) ----------------
 app.get('/proxy-img', async (req, res) => {
   try {
     let target = req.query.url;
@@ -571,7 +569,6 @@ app.get('/proxy-img', async (req, res) => {
     if (target.startsWith('//')) target = 'https:' + target;
     try { target = new URL(target).toString(); } catch(_) {}
 
-    // cache รูปใน memory สั้นๆ 10 นาที
     const imgKey = 'img:' + target;
     const cachedImg = getCache(imgKey);
     if (cachedImg) {
@@ -634,7 +631,8 @@ app.get('/api/catalog', async (req, res) => {
       seen.add(slug);
 
       const imgTag = $(el).find('img').first();
-      let img = imgTag.attr('data-src') || imgTag.attr('data-lazy-src') || imgTag.attr('src') || '';
+      let img = imgTag.attr('data-wpfc-original-src') || imgTag.attr('data-src') || imgTag.attr('data-lazy-src') || imgTag.attr('src') || '';
+      if (img.startsWith('data:')) img = '';
       if (img.startsWith('//')) img = 'https:' + img;
       if (img.startsWith('/')) img = BASE_URL + img;
       try { img = new URL(img).toString(); } catch(_) {}
@@ -642,30 +640,18 @@ app.get('/api/catalog', async (req, res) => {
       const title = $(el).find('h2, h3, .title').text().trim() || a.attr('title') || imgTag.attr('alt') || slug;
 
       let lang = '';
-      const badge = $(el).find('.lang-badge, .badge, span').filter((_, b) => {
-        const t = $(b).text();
-        return t.includes('พากย์') || t.includes('ซับ');
-      }).first();
-      if (badge.length) {
-        const t = badge.text();
-        if (t.includes('พากย์')) lang = 'dub';
-        else if (t.includes('ซับ')) lang = 'sub';
-      }
+      const langText = $(el).find('.imdb').text().trim();
+      if (langText.includes('พากย์')) lang = 'dub';
+      else if (langText.includes('ซับ')) lang = 'sub';
 
       let status = '';
-      const statusEl = $(el).find('.status, .ep-status, span').filter((_, b) => {
-        const t = $(b).text();
-        return t.includes('จบแล้ว') || t.includes('กำลังฉาย') || t.includes('จบ');
-      }).first();
-      if (statusEl.length) {
-        const t = statusEl.text();
-        if (t.includes('จบ')) status = 'finished';
-        else if (t.includes('กำลังฉาย')) status = 'ongoing';
-      }
+      const statusText = $(el).find('.qa-label').text().trim();
+      if (statusText.includes('จบแล้ว')) status = 'finished';
+      else if (statusText.includes('ยังไม่จบ')) status = 'ongoing';
 
       metas.push({
         slug, name: title, lang, status,
-        poster: '/proxy-img?url=' + encodeURIComponent(img)
+        poster: img  // ✅ ใช้ URL รูปตรง (ไม่ผ่าน proxy-img)
       });
     });
 
@@ -779,7 +765,7 @@ app.get('/api/stream/:slug/:epNum', async (req, res) => {
       referer: pageUrl,
       error: finalUrl ? undefined : 'ไม่พบลิงก์วิดีโอ'
     };
-    if (finalUrl) setCache(cacheKey, result, 2 * 60 * 1000); // 2 นาที
+    if (finalUrl) setCache(cacheKey, result, 2 * 60 * 1000);
     res.json(result);
   } catch (e) {
     res.json({ url: '', error: e.message });
@@ -852,34 +838,23 @@ async function warmCache() {
       if (!slug || seen.has(slug)) return;
       seen.add(slug);
       const imgTag = $(el).find('img').first();
-      let img = imgTag.attr('data-src') || imgTag.attr('data-lazy-src') || imgTag.attr('src') || '';
+      let img = imgTag.attr('data-wpfc-original-src') || imgTag.attr('data-src') || imgTag.attr('data-lazy-src') || imgTag.attr('src') || '';
+      if (img.startsWith('data:')) img = '';
       if (img.startsWith('//')) img = 'https:' + img;
       if (img.startsWith('/')) img = BASE_URL + img;
       try { img = new URL(img).toString(); } catch(_) {}
       const title = $(el).find('h2, h3, .title').text().trim() || a.attr('title') || imgTag.attr('alt') || slug;
       let lang = '';
-      const badge = $(el).find('.lang-badge, .badge, span').filter((_, b) => {
-        const t = $(b).text();
-        return t.includes('พากย์') || t.includes('ซับ');
-      }).first();
-      if (badge.length) {
-        const t = badge.text();
-        if (t.includes('พากย์')) lang = 'dub';
-        else if (t.includes('ซับ')) lang = 'sub';
-      }
+      const langText = $(el).find('.imdb').text().trim();
+      if (langText.includes('พากย์')) lang = 'dub';
+      else if (langText.includes('ซับ')) lang = 'sub';
       let status = '';
-      const statusEl = $(el).find('.status, .ep-status, span').filter((_, b) => {
-        const t = $(b).text();
-        return t.includes('จบแล้ว') || t.includes('กำลังฉาย') || t.includes('จบ');
-      }).first();
-      if (statusEl.length) {
-        const t = statusEl.text();
-        if (t.includes('จบ')) status = 'finished';
-        else if (t.includes('กำลังฉาย')) status = 'ongoing';
-      }
+      const statusText = $(el).find('.qa-label').text().trim();
+      if (statusText.includes('จบแล้ว')) status = 'finished';
+      else if (statusText.includes('ยังไม่จบ')) status = 'ongoing';
       metas.push({
         slug, name: title, lang, status,
-        poster: '/proxy-img?url=' + encodeURIComponent(img)
+        poster: img
       });
     });
     setCache(`catalog:${cat}::1`, { metas, page: 1, hasNext: true, cat });

@@ -39,31 +39,24 @@ async function fetchHtml(url, referer = BASE_URL + '/') {
   };
   try {
     const res = await cloudscraper({
-      uri: url,
-      method: 'GET',
-      headers,
-      timeout: 30000,
-      resolveWithFullResponse: true
+      uri: url, method: 'GET', headers, timeout: 30000, resolveWithFullResponse: true
     });
     saveCookies(res.headers && res.headers['set-cookie']);
     return res.body || res;
   } catch (e) {
-    const res = await axios.get(url, { headers, timeout: 30000 });
+    const res = await axios.get(url, { headers, timeout: 30000, maxRedirects: 5, validateStatus: () => true });
     saveCookies(res.headers && res.headers['set-cookie']);
-    return res.data;
+    return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
   }
 }
 
 async function postAjax(url, bodyObj, referer) {
   const body = new URLSearchParams(bodyObj).toString();
   const headers = {
-    'User-Agent': UA,
-    'Referer': referer,
-    'Origin': BASE_URL,
+    'User-Agent': UA, 'Referer': referer, 'Origin': BASE_URL,
     'X-Requested-With': 'XMLHttpRequest',
     'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-    'Accept': '*/*',
-    'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
+    'Accept': '*/*', 'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
     'Cookie': cookieJar
   };
   try {
@@ -71,13 +64,7 @@ async function postAjax(url, bodyObj, referer) {
     saveCookies(res.headers && res.headers['set-cookie']);
     return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
   } catch (e) {
-    const res = await cloudscraper({
-      uri: url,
-      method: 'POST',
-      body,
-      headers,
-      timeout: 25000
-    });
+    const res = await cloudscraper({ uri: url, method: 'POST', body, headers, timeout: 25000 });
     return typeof res === 'string' ? res : JSON.stringify(res);
   }
 }
@@ -100,11 +87,7 @@ function extractNonce(html) {
 }
 
 function cleanText(t) {
-  return (t || '')
-    .replace(/\\\//g, '/')
-    .replace(/\\u0026/g, '&')
-    .replace(/\\"/g, '"')
-    .replace(/\\\\/g, '\\');
+  return (t || '').replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
 }
 
 function findM3u8(text) {
@@ -144,92 +127,100 @@ app.get('/', (req, res) => {
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
   body{background:#0f0f12;color:#eee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:14px;outline:none;overflow-x:hidden}
-  h1{font-size:22px;margin:6px 0 14px;display:flex;align-items:center;gap:10px}
-  .home-btn{background:#6c5ce7;color:#fff;border:2px solid transparent;padding:8px 16px;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px}
-  .home-btn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.06)}
-  .search{display:flex;gap:8px;margin-bottom:14px}
+  h1{font-size:22px;margin:6px 0 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .top-btn{background:#6c5ce7;color:#fff;border:2px solid transparent;padding:8px 16px;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px}
+  .top-btn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.06)}
+  .hist-btn{background:#e84393 !important}
+  .hist-btn:focus{box-shadow:0 0 0 4px rgba(232,67,147,.6) !important}
+  .search{display:flex;gap:8px;margin-bottom:12px}
   .search input{flex:1;padding:10px;border-radius:8px;border:2px solid #333;background:#1a1a1f;color:#fff;font-size:14px}
   .search input:focus{outline:none;border-color:#6c5ce7}
   .search button{padding:10px 14px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-weight:600;cursor:pointer}
   .search button:focus{outline:none;border-color:#fff}
+
+  #catTabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+  .cat-tab{background:#2a2a33;color:#eee;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+  .cat-tab:focus{outline:none;border-color:#fff;background:#3b3b46;transform:scale(1.05)}
+  .cat-tab.active{background:#6c5ce7;color:#fff}
+
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px}
   .card{background:#1b1b20;border-radius:10px;overflow:hidden;cursor:pointer;border:3px solid transparent;transition:transform .15s,border-color .15s}
   .card:focus{outline:none;border-color:#6c5ce7;transform:scale(1.05);box-shadow:0 0 0 4px rgba(108,92,231,.4);z-index:1}
-  .card .poster{width:100%;aspect-ratio:2/3;background:#26262e;display:flex;align-items:center;justify-content:center;color:#555;font-size:12px}
+  .card .poster{width:100%;aspect-ratio:2/3;background:#26262e;display:flex;align-items:center;justify-content:center;color:#555;font-size:12px;position:relative;overflow:hidden}
   .card img{width:100%;height:100%;object-fit:cover;display:block}
   .card .t{padding:8px;font-size:13px;line-height:1.3}
 
-  /* Player */
+  /* Badges */
+  .card .lang-badge{position:absolute;top:6px;right:6px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;color:#fff;z-index:2;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+  .card .lang-badge.dub{background:#1e88e5}
+  .card .lang-badge.sub{background:#10b981}
+  .card .status-badge{position:absolute;top:6px;left:6px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;color:#fff;z-index:2;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+  .card .status-badge.finished{background:#e53935}
+  .card .status-badge.ongoing{background:#f39c12}
+
   #player{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:999}
   #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center}
   #video{width:100%;height:100%;background:#000;outline:none;object-fit:contain}
 
-  /* Floating buttons over video - ซ่อนตอน Fullscreen */
-  #floatingBar{
-    position:absolute;top:14px;left:14px;right:14px;
-    display:flex;justify-content:space-between;align-items:center;gap:10px;
-    z-index:30;pointer-events:none;
-    transition:opacity .2s;
-  }
-  body.is-fullscreen #floatingBar { display:none !important; }
-  body.is-fullscreen #tvControls { display:none !important; }
-  body.is-fullscreen #status { display:none !important; }
-
-  #floatingBar button{
-    pointer-events:auto;
-    background:rgba(0,0,0,.75);color:#fff;
-    border:2px solid transparent;padding:10px 16px;border-radius:10px;
-    font-size:14px;font-weight:700;cursor:pointer;
-    backdrop-filter:blur(6px);
-  }
-  #floatingBar button:focus{
-    outline:none;border-color:#fff;
-    background:#6c5ce7;
-    box-shadow:0 0 0 4px rgba(108,92,231,.6);
-    transform:scale(1.08);
-  }
+  #floatingBar{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;z-index:30;pointer-events:none}
+  body.is-fullscreen #floatingBar, body.is-fullscreen #tvControls, body.is-fullscreen #status { display:none !important; }
+  #floatingBar button{pointer-events:auto;background:rgba(0,0,0,.75);color:#fff;border:2px solid transparent;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px)}
+  #floatingBar button:focus{outline:none;border-color:#fff;background:#6c5ce7;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.08)}
   #btnBackEp{background:rgba(52,152,219,.85) !important}
-  #btnBackEp:focus{background:#3498db !important;border-color:#fff}
   #btnHomePlay{background:rgba(108,92,231,.9) !important}
-  #btnHomePlay:focus{background:#6c5ce7 !important}
-  .pTitle{
-    color:#fff;font-size:14px;font-weight:600;
-    background:rgba(0,0,0,.65);padding:8px 14px;border-radius:10px;
-    max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-    pointer-events:none;
-  }
-
+  .pTitle{color:#fff;font-size:14px;font-weight:600;background:rgba(0,0,0,.65);padding:8px 14px;border-radius:10px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
   #status{position:absolute;top:70px;left:14px;background:rgba(0,0,0,.85);padding:10px 14px;border-radius:8px;font-size:13px;display:none;max-width:85%;z-index:20}
 
-  /* Bottom panel */
   #bottomPanel{background:#111;border-top:1px solid #222;max-height:34vh;overflow-y:auto}
-  #servers{display:flex;gap:8px;padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid #222}
-  #servers button{background:#2a2a33;color:#eee;border:2px solid transparent;padding:8px 16px;border-radius:6px;font-size:12px;cursor:pointer}
-  #servers button:focus{outline:none;border-color:#fff;background:#3b3b46}
-  #servers button.active{background:#00b894;color:#000;font-weight:700}
   #eps{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px}
   #eps button{background:#2a2a33;color:#eee;border:2px solid transparent;padding:10px 16px;border-radius:6px;font-size:13px;cursor:pointer;font-weight:500}
   #eps button:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.6);background:#3b3b46;transform:scale(1.05)}
   #eps button.active{background:#6c5ce7;color:#fff;font-weight:700}
 
-  /* TV Controls */
   #tvControls{display:none;position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:8px 14px;border-radius:10px;gap:8px;z-index:25;align-items:center}
   #tvControls button{background:#2a2a33;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:15px;cursor:pointer}
   #tvControls button:focus{outline:none;border-color:#fff;background:#6c5ce7;transform:scale(1.1)}
 
   #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
   #loadMoreBtn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5)}
+
+  /* History Modal */
+  #historyModal{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:2000;flex-direction:column;padding:14px;overflow-y:auto}
+  .hist-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap}
+  .hist-head h2{margin:0;font-size:20px}
+  .hist-head button{background:#2a2a33;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600}
+  .hist-head button:focus{outline:none;border-color:#fff;background:#6c5ce7}
+  .hist-head .clear-all{background:#e74c3c}
+  .hist-list{display:flex;flex-direction:column;gap:10px}
+  .hist-item{background:#1b1b20;border:2px solid transparent;border-radius:10px;padding:10px;display:flex;gap:12px;align-items:center;cursor:pointer}
+  .hist-item:focus{outline:none;border-color:#e84393;box-shadow:0 0 0 4px rgba(232,67,147,.4);transform:scale(1.02)}
+  .hist-item img{width:60px;height:80px;object-fit:cover;border-radius:6px;flex-shrink:0}
+  .hist-info{flex:1;min-width:0}
+  .hist-info h3{margin:0 0 4px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hist-meta{font-size:12px;color:#aaa;display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .hist-badge{background:#e84393;color:#fff;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700}
+  .hist-prog{height:4px;background:#333;border-radius:2px;overflow:hidden}
+  .hist-prog > div{height:100%;background:linear-gradient(90deg,#e84393,#ff6b9d)}
+  .hist-empty{text-align:center;color:#777;padding:40px 20px;font-size:14px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17"></script>
 </head>
 <body>
 <h1>
-  <button class="home-btn" onclick="goHome()" tabindex="0">🏠 HOME</button>
+  <button class="top-btn" onclick="goHome()" tabindex="0">🏠 HOME</button>
+  <button class="top-btn hist-btn" onclick="openHistory()" tabindex="0">📜 ประวัติการดู</button>
   WowDrama TV
 </h1>
 <div class="search">
   <input id="q" placeholder="ค้นหาซีรี่ย์..." tabindex="0" />
   <button onclick="doSearch()" tabindex="0">ค้นหา</button>
+</div>
+<div id="catTabs">
+  <button class="cat-tab" data-cat="/category/the-series-all/" tabindex="0">ดูซีรี่ย์ออนไลน์</button>
+  <button class="cat-tab" data-cat="/category/doo-free-24/" tabindex="0">ซีรี่ย์จีน</button>
+  <button class="cat-tab" data-cat="/category/series-korea/" tabindex="0">ซีรี่ย์เกาหลี</button>
+  <button class="cat-tab" data-cat="/category/japan-series/" tabindex="0">ซีรี่ย์ญี่ปุ่น</button>
+  <button class="cat-tab" data-cat="/category/the-series-th/" tabindex="0">ซีรี่ย์ไทย</button>
 </div>
 <div id="grid" class="grid">กำลังโหลด...</div>
 
@@ -250,92 +241,151 @@ app.get('/', (req, res) => {
     </div>
   </div>
   <div id="bottomPanel">
-    <div id="servers"></div>
     <div id="eps"></div>
   </div>
 </div>
 
+<div id="historyModal">
+  <div class="hist-head">
+    <h2>📜 ประวัติการดู</h2>
+    <div style="display:flex;gap:8px">
+      <button class="clear-all" onclick="clearHistory()" tabindex="0">🗑 ล้างประวัติ</button>
+      <button onclick="closeHistory()" tabindex="0">✕ ปิด</button>
+    </div>
+  </div>
+  <div id="historyList" class="hist-list"></div>
+</div>
+
 <script>
-let currentSlug='', currentEpId='', currentRef='', hls=null;
-let currentSearch='', currentPage=1, loading=false;
+let currentSeriesSlug='', currentEpNum=1, currentSeriesName='', currentSeriesPoster='', currentTotalEps=0;
+let currentRef='', hls=null;
+let currentSearch='', currentPage=1, currentCat='/category/the-series-all/', loading=false;
 let lastFocusedCard = null;
 
 const grid=document.getElementById('grid'), player=document.getElementById('player'),
       video=document.getElementById('video'), epsBox=document.getElementById('eps'),
-      serversBox=document.getElementById('servers'), statusBox=document.getElementById('status'),
+      statusBox=document.getElementById('status'),
       pTitle=document.getElementById('pTitle'), qInput=document.getElementById('q'),
       tvControls=document.getElementById('tvControls'),
       btnPlay=document.getElementById('btnPlay'), btnRew=document.getElementById('btnRew'),
       btnFwd=document.getElementById('btnFwd'), btnFS=document.getElementById('btnFS'),
-      btnBackEp=document.getElementById('btnBackEp'), btnHomePlay=document.getElementById('btnHomePlay');
+      btnBackEp=document.getElementById('btnBackEp'), btnHomePlay=document.getElementById('btnHomePlay'),
+      historyModal=document.getElementById('historyModal'), historyList=document.getElementById('historyList');
 
 function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox.textContent=m; statusBox.style.display='block'; }
+function isTV(){ return /TV|Android TV|SmartTV|BRAVIA|Web0S/i.test(navigator.userAgent) || window.innerWidth > 1200; }
 
-function isTV(){
-  return /TV|Android TV|SmartTV|BRAVIA|Web0S/i.test(navigator.userAgent) || window.innerWidth > 1200;
+// ---------------- HISTORY ----------------
+const HIST_KEY = 'wowdrama_history_v1';
+function getHistory(){ try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch(_) { return []; } }
+function saveHistory(list){ try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch(_) {} }
+function recordHistory(slug, name, poster, epNum, totalEps){
+  const list = getHistory();
+  const idx = list.findIndex(h => h.slug === String(slug));
+  const item = { slug: String(slug), name: name || slug, poster: poster || '', ep: epNum, total: totalEps || 0, time: Date.now() };
+  if (idx >= 0) list.splice(idx, 1);
+  list.unshift(item);
+  if (list.length > 20) list.length = 20;
+  saveHistory(list);
 }
+function formatTimeAgo(ts){
+  const diff = Date.now() - ts;
+  const min = Math.floor(diff/60000);
+  if (min < 1) return 'เมื่อสักครู่';
+  if (min < 60) return min + ' นาทีที่แล้ว';
+  const hr = Math.floor(min/60);
+  if (hr < 24) return hr + ' ชั่วโมงที่แล้ว';
+  return Math.floor(hr/24) + ' วันที่แล้ว';
+}
+function openHistory(){
+  const list = getHistory();
+  historyList.innerHTML = '';
+  if (!list.length){
+    historyList.innerHTML = '<div class="hist-empty">ยังไม่มีประวัติการดู<br>กดเล่นตอนใดตอนหนึ่งเพื่อบันทึกอัตโนมัติ</div>';
+  } else {
+    list.forEach(h => {
+      const pct = h.total > 0 ? Math.min(100, Math.round((h.ep / h.total) * 100)) : 0;
+      const d = document.createElement('div');
+      d.className = 'hist-item'; d.tabIndex = 0;
+      const posterHtml = h.poster ? '<img src="'+h.poster+'" onerror="this.style.display=\\'none\\'">' : '<div style="width:60px;height:80px;background:#333;border-radius:6px"></div>';
+      d.innerHTML = posterHtml +
+        '<div class="hist-info">' +
+          '<h3>'+h.name+'</h3>' +
+          '<div class="hist-meta">' +
+            '<span class="hist-badge">ตอนที่ '+h.ep+'</span>' +
+            (h.total ? '<span>ทั้งหมด '+h.total+' ตอน</span>' : '') +
+            '<span>'+formatTimeAgo(h.time)+'</span>' +
+          '</div>' +
+          '<div class="hist-prog"><div style="width:'+pct+'%"></div></div>' +
+        '</div>';
+      d.onclick = ()=>{ closeHistory(); openMeta(h.slug, h.ep, h.name, h.poster); };
+      d.onkeydown = (e)=>{ if(e.key==='Enter'){ e.preventDefault(); closeHistory(); openMeta(h.slug, h.ep, h.name, h.poster); } };
+      historyList.appendChild(d);
+    });
+  }
+  historyModal.style.display = 'flex';
+}
+function closeHistory(){ historyModal.style.display = 'none'; }
+function clearHistory(){ if (confirm('ล้างประวัติการดูทั้งหมด?')){ saveHistory([]); openHistory(); } }
 
+// ---------------- Catalog ----------------
 function loadCatalog(search, append=false){
   if(loading) return;
   loading=true;
-  if(!append){
-    currentSearch=search||'';
-    currentPage=1;
-    grid.innerHTML='กำลังโหลด...';
-  }else{
-    const btn=document.getElementById('loadMoreBtn');
-    if(btn) btn.textContent='กำลังโหลด...';
-  }
+  if(!append){ currentSearch=search||''; currentPage=1; grid.innerHTML='กำลังโหลด...'; }
   const params=new URLSearchParams();
   if(currentSearch) params.set('search', currentSearch);
+  params.set('cat', currentCat);
   params.set('page', currentPage);
   fetch('/api/catalog?'+params.toString()).then(r=>r.json()).then(data=>{
     loading=false;
     if(!append) grid.innerHTML='';
     if(!append && (!data.metas||!data.metas.length)){
-      grid.innerHTML='<div style="padding:20px;color:#888">ไม่พบรายการ</div>';
-      return;
+      grid.innerHTML='<div style="padding:20px;color:#888">ไม่พบรายการ</div>'; return;
     }
     (data.metas||[]).forEach((m, i)=>{
-      const d=document.createElement('div');
-      d.className='card';
-      d.tabIndex=0;
-      d.setAttribute('role','button');
+      const d=document.createElement('div'); d.className='card'; d.tabIndex=0;
+      let badges = '';
+      if (m.lang === 'dub') badges += '<span class="lang-badge dub">พากย์ไทย</span>';
+      else if (m.lang === 'sub') badges += '<span class="lang-badge sub">ซับไทย</span>';
+      if (m.status === 'finished') badges += '<span class="status-badge finished">จบแล้ว</span>';
+      else if (m.status === 'ongoing') badges += '<span class="status-badge ongoing">กำลังฉาย</span>';
       const imgHtml=m.poster?'<img src="'+m.poster+'" onerror="this.style.display=\\'none\\'">':'<div class="poster">ไม่มีปก</div>';
-      d.innerHTML='<div class="poster">'+imgHtml+'</div><div class="t">'+m.name+'</div>';
-      d.onclick=()=>openMeta(m.slug);
-      d.onkeydown=(e)=>{
-        if(e.key==='Enter'){ e.preventDefault(); openMeta(m.slug); }
-      };
+      d.innerHTML='<div class="poster">'+badges+imgHtml+'</div><div class="t">'+m.name+'</div>';
+      d.onclick=()=>openMeta(m.slug, 1, m.name, m.poster);
+      d.onkeydown=(e)=>{ if(e.key==='Enter'){ e.preventDefault(); openMeta(m.slug, 1, m.name, m.poster); } };
       grid.appendChild(d);
       if(append && i===0) d.focus();
     });
-
     let btn=document.getElementById('loadMoreBtn');
     if(btn) btn.remove();
     if(data.hasNext){
-      btn=document.createElement('button');
-      btn.id='loadMoreBtn';
-      btn.textContent='โหลดเพิ่มเติม';
-      btn.tabIndex=0;
+      btn=document.createElement('button'); btn.id='loadMoreBtn'; btn.textContent='โหลดเพิ่มเติม'; btn.tabIndex=0;
       btn.onclick=()=>{ currentPage+=1; loadCatalog(currentSearch, true); };
       grid.appendChild(btn);
     }
-  }).catch(e=>{
-    loading=false;
-    grid.innerHTML='<div style="padding:20px;color:#e74c3c">Error: '+e.message+'</div>';
-  });
+  }).catch(e=>{ loading=false; grid.innerHTML='<div style="padding:20px;color:#e74c3c">Error: '+e.message+'</div>'; });
 }
 
 function doSearch(){ loadCatalog(qInput.value.trim(), false); }
 loadCatalog('', false);
 
+document.querySelectorAll('.cat-tab').forEach(btn=>{
+  btn.onclick = ()=>{
+    document.querySelectorAll('.cat-tab').forEach(x=>x.classList.remove('active'));
+    btn.classList.add('active');
+    currentCat = btn.dataset.cat;
+    loadCatalog('', false);
+  };
+});
+document.querySelector('.cat-tab[data-cat="/category/the-series-all/"]').classList.add('active');
+
 function goHome(){
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
   video.removeAttribute('src');
-  player.style.display='none';
-  tvControls.style.display='none';
+  player.style.display='none'; tvControls.style.display='none';
+  closeHistory();
   if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
   setTimeout(()=>{
     window.scrollTo({top:0, behavior:'instant'});
@@ -347,41 +397,49 @@ function goHome(){
 function backToEpisodes(){
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
-  video.removeAttribute('src');
-  showStatus('เลือกตอนที่ต้องการเล่น');
-  const active = epsBox.querySelector('button.active') || epsBox.querySelector('button');
-  if(active){
-    active.focus();
-    active.scrollIntoView({behavior:'smooth', block:'nearest'});
+  try { video.removeAttribute('src'); video.load(); } catch(_) {}
+  if(document.fullscreenElement){
+    document.exitFullscreen().catch(()=>{});
+    document.body.classList.remove('is-fullscreen');
   }
+  video.style.display = 'none';
+  showStatus('เลือกตอนที่ต้องการเล่นด้านล่าง');
+  const active = epsBox.querySelector('button.active') || epsBox.querySelector('button');
+  if(active){ active.focus(); active.scrollIntoView({behavior:'smooth', block:'center'}); }
+  const bp = document.getElementById('bottomPanel');
+  if(bp) bp.scrollIntoView({behavior:'smooth', block:'end'});
 }
 
-async function openMeta(slug){
-  currentSlug=slug; currentRef='https://wow-drama.com/'+slug+'/';
-  epsBox.innerHTML='กำลังโหลดตอน...'; serversBox.innerHTML='';
+async function openMeta(slug, startEp=1, seriesName='', poster=''){
+  currentSeriesSlug=slug; currentRef='https://wow-drama.com/'+slug+'/';
+  currentSeriesName = seriesName || slug;
+  currentSeriesPoster = poster || '';
+  epsBox.innerHTML='กำลังโหลดตอน...';
   player.style.display='flex';
-  pTitle.textContent=slug;
+  pTitle.textContent = currentSeriesName;
   try { video.pause(); } catch(_) {}
   video.removeAttribute('src');
+  video.style.display = '';
   if(hls){ hls.destroy(); hls=null; }
-
   try{
     const res=await fetch('/api/meta/'+encodeURIComponent(slug)).then(r=>r.json());
+    currentTotalEps = res.episodes ? res.episodes.length : 0;
     epsBox.innerHTML='';
     if(!res.episodes||!res.episodes.length){ epsBox.innerHTML='<span style="color:#888">ไม่พบตอน</span>'; return; }
+    let targetBtn = null;
     res.episodes.forEach((ep, i)=>{
       const b=document.createElement('button');
-      b.textContent=ep.title;
-      b.dataset.epId=ep.id;
-      b.tabIndex=0;
+      b.textContent=ep.title; b.dataset.epNum=ep.ep; b.tabIndex=0;
       b.onclick=()=>{
         document.querySelectorAll('#eps button').forEach(x=>x.classList.remove('active'));
         b.classList.add('active');
-        playEp(slug,ep.id,ep.title,0);
+        playEp(slug, ep.ep, ep.title);
       };
       epsBox.appendChild(b);
-      if(i===0) setTimeout(()=>b.focus(), 200);
+      if (String(ep.ep) === String(startEp)) targetBtn = b;
     });
+    if (targetBtn){ targetBtn.classList.add('active'); targetBtn.focus(); playEp(slug, targetBtn.dataset.epNum, targetBtn.textContent); }
+    else if (epsBox.querySelector('button')) { const first = epsBox.querySelector('button'); first.focus(); playEp(slug, first.dataset.epNum, first.textContent); }
   }catch(e){ epsBox.innerHTML='<span style="color:#e74c3c">Error: '+e.message+'</span>'; }
 }
 
@@ -395,45 +453,29 @@ async function enterFullscreen(){
     document.body.classList.add('is-fullscreen');
   } catch(_) {}
 }
-
 function exitFullscreen(){
   if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
   document.body.classList.remove('is-fullscreen');
 }
 
-async function playEp(slug, epId, epTitle, serverIdx){
-  currentEpId=epId; pTitle.textContent=epTitle||'กำลังเล่น';
+async function playEp(slug, epNum, epTitle){
+  currentEpNum=epNum; pTitle.textContent=(epTitle||('ตอนที่ '+epNum));
+  video.style.display = '';
   showStatus('กำลังดึงลิงก์เล่น...');
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
+  recordHistory(slug, currentSeriesName, currentSeriesPoster, epNum, currentTotalEps);
   try{
-    const res=await fetch('/api/stream/'+encodeURIComponent(slug)+'/'+encodeURIComponent(epId)+'?server='+serverIdx).then(r=>r.json());
-    if(!res.url){ showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบ m3u8')); return; }
-    serversBox.innerHTML='';
-    [0,1].forEach(idx=>{
-      const b=document.createElement('button');
-      b.textContent='Server '+idx;
-      b.tabIndex=0;
-      if(idx===serverIdx) b.classList.add('active');
-      b.onclick=()=>playEp(slug,epId,epTitle,idx);
-      serversBox.appendChild(b);
-    });
-
-    if(isTV()) tvControls.style.display='flex';
-
-    const proxied='/proxy?url='+encodeURIComponent(res.url)+'&ref='+encodeURIComponent(currentRef)+'&embed='+encodeURIComponent(res.embedUrl||'');
+    const res=await fetch('/api/stream/'+encodeURIComponent(slug)+'/'+encodeURIComponent(epNum)).then(r=>r.json());
+    if(!res.url){ showStatus('ดึงลิงก์ไม่ได้: '+(res.error||'ไม่พบวิดีโอ')); return; }
+    const proxied='/proxy?url='+encodeURIComponent(res.url)+'&ref='+encodeURIComponent(res.referer||currentRef);
     showStatus('กำลังเล่น...');
-
-    if(Hls.isSupported()){
+    if(Hls.isSupported() && res.url.includes('.m3u8')){
       hls=new Hls({ xhrSetup:(xhr)=>{ xhr.withCredentials=false; } });
       hls.loadSource(proxied); hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, async ()=>{
-        showStatus('');
-        try { await video.play(); } catch(_) {}
-        if(isTV()) {
-          await enterFullscreen();
-          setTimeout(()=>{ video.focus(); }, 300);
-        }
+        showStatus(''); try { await video.play(); } catch(_) {}
+        if(isTV()){ await enterFullscreen(); setTimeout(()=>{ video.focus(); }, 300); }
       });
       hls.on(Hls.Events.ERROR,(_,data)=>{ if(data.fatal) showStatus('HLS Error: '+data.type+' / '+data.details); });
     }else{
@@ -443,60 +485,41 @@ async function playEp(slug, epId, epTitle, serverIdx){
         if(isTV()) await enterFullscreen();
         showStatus('');
       };
+      video.onerror = ()=> showStatus('เล่นวิดีโอไม่ได้ (MIME/format)');
     }
   }catch(e){ showStatus('Error: '+e.message); }
 }
 
 btnBackEp.onclick = ()=> backToEpisodes();
 btnHomePlay.onclick = ()=> goHome();
-
 btnPlay.onclick = ()=>{ if(video.paused) video.play(); else video.pause(); };
 btnRew.onclick = ()=>{ video.currentTime = Math.max(0, video.currentTime - 10); };
 btnFwd.onclick = ()=>{ video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); };
 btnFS.onclick = ()=>{ if(document.fullscreenElement) exitFullscreen(); else enterFullscreen(); };
-
 video.addEventListener('play', ()=>{ btnPlay.textContent='⏸'; });
 video.addEventListener('pause', ()=>{ btnPlay.textContent='▶'; });
 
-// ติดตาม fullscreen change
 document.addEventListener('fullscreenchange', ()=>{
-  if(document.fullscreenElement){
-    document.body.classList.add('is-fullscreen');
-  }else{
-    document.body.classList.remove('is-fullscreen');
-  }
+  if(document.fullscreenElement) document.body.classList.add('is-fullscreen');
+  else document.body.classList.remove('is-fullscreen');
 });
 
-// TV Remote
 document.addEventListener('keydown', (e)=>{
-  if(e.key==='Home' || e.keyCode===3){
-    e.preventDefault();
-    goHome();
-    return;
-  }
+  if(e.key==='Home' || e.keyCode===3){ e.preventDefault(); goHome(); return; }
   if(e.key==='Escape' || e.key==='GoBack' || e.key==='Backspace' || e.keyCode===4){
-    if(document.fullscreenElement){
-      e.preventDefault();
-      exitFullscreen();
-      return;
-    }
-    if(player.style.display==='flex'){
-      e.preventDefault();
-      backToEpisodes();
-      return;
-    }
+    if(historyModal.style.display==='flex'){ e.preventDefault(); closeHistory(); return; }
+    if(document.fullscreenElement){ e.preventDefault(); exitFullscreen(); return; }
+    if(player.style.display==='flex'){ e.preventDefault(); backToEpisodes(); return; }
   }
   if(e.key==='MediaPlayPause'){ e.preventDefault(); if(video.paused) video.play(); else video.pause(); return; }
   if(e.key==='MediaRewind'){ e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 10); return; }
   if(e.key==='MediaFastForward'){ e.preventDefault(); video.currentTime = Math.min(video.duration||1e9, video.currentTime + 10); return; }
-  if(document.activeElement===qInput && e.key==='Enter'){
-    e.preventDefault(); doSearch(); return;
-  }
-  if(player.style.display==='flex' && !document.activeElement.closest('#floatingBar') && !document.activeElement.closest('#eps') && !document.activeElement.closest('#servers') && !document.activeElement.closest('#tvControls')){
+  if(document.activeElement===qInput && e.key==='Enter'){ e.preventDefault(); doSearch(); return; }
+  if(player.style.display==='flex' && !document.activeElement.closest('#floatingBar') && !document.activeElement.closest('#eps') && !document.activeElement.closest('#tvControls')){
     if(e.key==='ArrowLeft'){ e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 10); return; }
     if(e.key==='ArrowRight'){ e.preventDefault(); video.currentTime = Math.min(video.duration||1e9, video.currentTime + 10); return; }
   }
-  if(e.key==='ArrowUp' || e.key==='ArrowDown' || e.key==='ArrowLeft' || e.key==='ArrowRight'){
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){
     const el = document.activeElement;
     if(el && el.classList && el.classList.contains('card')) lastFocusedCard = el;
   }
@@ -506,37 +529,105 @@ document.addEventListener('keydown', (e)=>{
 </html>`);
 });
 
+// ---------------- Image Proxy ----------------
+app.get('/proxy-img', async (req, res) => {
+  try {
+    let target = req.query.url;
+    if (!target) return res.status(400).send('missing url');
+    if (target.startsWith('/')) target = BASE_URL + target;
+    if (target.startsWith('//')) target = 'https:' + target;
+    try { target = new URL(target).toString(); } catch(_) {}
+
+    const r = await axios.get(target, {
+      responseType: 'stream',
+      headers: {
+        'User-Agent': UA, 'Referer': BASE_URL + '/', 'Origin': BASE_URL,
+        'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8'
+      },
+      timeout: 30000, maxRedirects: 5, validateStatus: () => true
+    });
+    const ct = r.headers['content-type'] || 'image/webp';
+    res.setHeader('Content-Type', ct);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    r.data.pipe(res);
+  } catch (e) {
+    res.status(500).send('img proxy error: ' + e.message);
+  }
+});
+
 // ---------------- Catalog ----------------
 app.get('/api/catalog', async (req, res) => {
   try {
     const search = req.query.search;
+    const cat = req.query.cat || '/category/the-series-all/';
     const page = parseInt(req.query.page, 10) || 1;
+
     let url;
     if (search) {
-      url = page > 1 ? `${BASE_URL}/page/${page}/?s=${encodeURIComponent(search)}` : `${BASE_URL}/?s=${encodeURIComponent(search)}`;
+      url = `${BASE_URL}/?s=${encodeURIComponent(search)}` + (page > 1 ? `&paged=${page}` : '');
     } else {
-      url = page > 1 ? `${BASE_URL}/category/the-series-all/page/${page}/` : `${BASE_URL}/category/the-series-all/`;
+      const cleanCat = cat.startsWith('/') ? cat : '/' + cat;
+      url = page > 1
+        ? `${BASE_URL}${cleanCat}page/${page}/`
+        : `${BASE_URL}${cleanCat}`;
     }
+
     const html = await fetchHtml(url);
     const $ = cheerio.load(html);
     const metas = [];
     const seen = new Set();
-    $('div.-movie, article.movie, .item-movies, .movies article, .movie-item, .post-item, .entry-item').each((_, el) => {
-      const a = $(el).find('a[href]').first();
-      let href = a.attr('href') || $(el).find('a[href]').first().attr('href');
+
+    // WowDrama ใช้ div.-movie เป็นหลัก
+    $('div.-movie, article.movie, .item-movies').each((_, el) => {
+      const a = $(el).find('a[href*="/"]').first();
+      const href = a.attr('href');
       if (!href) return;
-      if (href.startsWith('/')) href = BASE_URL + href;
       const slug = href.split('/').filter(Boolean).pop();
       if (!slug || seen.has(slug)) return;
       seen.add(slug);
-      const title = $(el).find('h2, h3, .title, .entry-title').text().trim() || a.attr('title') || $(el).find('img').attr('alt') || slug;
-      let img = $(el).find('img').attr('data-src') || $(el).find('img').attr('data-lazy-src') || $(el).find('img').attr('data-original') || $(el).find('img').attr('data-wpfc-original-src') || $(el).find('img').attr('src') || '';
+
+      const imgTag = $(el).find('img').first();
+      let img = imgTag.attr('data-src') || imgTag.attr('data-lazy-src') || imgTag.attr('src') || '';
       if (img.startsWith('//')) img = 'https:' + img;
       if (img.startsWith('/')) img = BASE_URL + img;
-      metas.push({ slug, name: title, poster: img });
+      try { img = new URL(img).toString(); } catch(_) {}
+
+      const title = $(el).find('h2, h3, .title').text().trim() || a.attr('title') || imgTag.attr('alt') || slug;
+
+      // ตรวจป้ายภาษา: lang-badge dub/sub
+      let lang = '';
+      const badge = $(el).find('.lang-badge, .badge, span').filter((_, b) => {
+        const t = $(b).text();
+        return t.includes('พากย์') || t.includes('ซับ');
+      }).first();
+      if (badge.length) {
+        const t = badge.text();
+        if (t.includes('พากย์')) lang = 'dub';
+        else if (t.includes('ซับ')) lang = 'sub';
+      }
+
+      // ตรวจสถานะ: จบแล้ว / กำลังฉาย
+      let status = '';
+      const statusEl = $(el).find('.status, .ep-status, span').filter((_, b) => {
+        const t = $(b).text();
+        return t.includes('จบแล้ว') || t.includes('กำลังฉาย') || t.includes('จบ');
+      }).first();
+      if (statusEl.length) {
+        const t = statusEl.text();
+        if (t.includes('จบ')) status = 'finished';
+        else if (t.includes('กำลังฉาย')) status = 'ongoing';
+      }
+
+      metas.push({
+        slug, name: title, lang, status,
+        poster: '/proxy-img?url=' + encodeURIComponent(img)
+      });
     });
-    const hasNext = $('a.next.page-numbers, a.nextpostslink, .pagination a.next').length > 0 || metas.length >= 12;
-    res.json({ metas, page, hasNext });
+
+    const hasNext = $('.pagination a.next, a.next.page-numbers').length > 0 || metas.length >= 12;
+    res.json({ metas, page, hasNext, cat });
   } catch (e) {
     res.json({ metas: [], page: 1, hasNext: false, error: e.message });
   }
@@ -549,20 +640,24 @@ app.get('/api/meta/:slug', async (req, res) => {
     const pageUrl = `${BASE_URL}/${slug}/`;
     const html = await fetchHtml(pageUrl);
     const $ = cheerio.load(html);
+
     const episodes = [];
     const seen = new Set();
     let idx = 0;
+
     $('div.miru-ep-btn[data-ep-id], span.episode[episode-id], .mp-ep-btn[data-id], a.episode').each((_, el) => {
       const epId = $(el).attr('data-ep-id') || $(el).attr('episode-id') || $(el).attr('data-id');
       if (!epId || seen.has(epId)) return;
       seen.add(epId);
       idx++;
       const title = $(el).find('.miru-ep-title').text().trim() || $(el).attr('title') || $(el).text().trim() || `ตอนที่ ${idx}`;
-      episodes.push({ id: epId, title });
+      episodes.push({ ep: String(idx), id: String(epId), title });
     });
-    res.json({ episodes });
+
+    episodes.sort((a, b) => parseInt(a.ep) - parseInt(b.ep));
+    res.json({ episodes, total: episodes.length });
   } catch (e) {
-    res.json({ episodes: [], error: e.message });
+    res.json({ episodes: [], total: 0, error: e.message });
   }
 });
 
@@ -588,62 +683,50 @@ async function resolveM3u8FromEmbed(embedUrl, pageUrl) {
   } catch (e) { return ''; }
 }
 
-app.get('/api/stream/:slug/:epId', async (req, res) => {
+app.get('/api/stream/:slug/:epNum', async (req, res) => {
   try {
-    const { slug, epId } = req.params;
-    const serverOnly = req.query.server !== undefined ? parseInt(req.query.server, 10) : null;
+    const { slug, epNum } = req.params;
     const pageUrl = `${BASE_URL}/${slug}/`;
     const html = await fetchHtml(pageUrl);
     const nonce = extractNonce(html);
-    const serverList = serverOnly !== null ? [serverOnly] : [0, 1];
+
+    // ดึง epId จากหน้าดู
+    const $ = cheerio.load(html);
+    let epId = '';
+    $('div.miru-ep-btn[data-ep-id], span.episode[episode-id], .mp-ep-btn[data-id]').each((_, el) => {
+      const id = $(el).attr('data-ep-id') || $(el).attr('episode-id') || $(el).attr('data-id');
+      const idx = $(el).index() + 1;
+      if (String(idx) === String(epNum)) epId = id;
+    });
+
     let finalUrl = '';
     let embedUrl = '';
-    let debug = [];
-    for (const serverIdx of serverList) {
+
+    for (const serverIdx of [0, 1]) {
       try {
         const raw = await postAjax(
           `${BASE_URL}/wp-admin/admin-ajax.php`,
-          { action: 'miru_get_api_player_url', ep_id: epId, server_idx: String(serverIdx), nonce },
+          { action: 'miru_get_api_player_url', ep_id: epId || epNum, server_idx: String(serverIdx), nonce },
           pageUrl
         );
-        debug.push({ serverIdx, raw: raw.slice(0, 300) });
         let m3u8 = findM3u8(raw);
         if (m3u8) { finalUrl = m3u8; break; }
         embedUrl = findEmbedUrl(raw);
         if (embedUrl) {
-          debug.push({ serverIdx, embedUrl });
           m3u8 = await resolveM3u8FromEmbed(embedUrl, pageUrl);
           if (m3u8) { finalUrl = m3u8; break; }
         }
-      } catch (e) { debug.push({ serverIdx, error: e.message }); }
+      } catch (_) {}
     }
-    res.json({ url: finalUrl, embedUrl, nonce, servers: serverList, debug: serverOnly !== null ? debug : undefined });
-  } catch (e) { res.json({ url: '', error: e.message }); }
-});
 
-// ---------------- Debug ----------------
-app.get('/api/debug/:slug/:epId', async (req, res) => {
-  const { slug, epId } = req.params;
-  const pageUrl = `${BASE_URL}/${slug}/`;
-  try {
-    const html = await fetchHtml(pageUrl);
-    const nonce = extractNonce(html);
-    const out = { nonce, responses: [] };
-    for (const serverIdx of [0, 1, 2]) {
-      try {
-        const raw = await postAjax(
-          `${BASE_URL}/wp-admin/admin-ajax.php`,
-          { action: 'miru_get_api_player_url', ep_id: epId, server_idx: String(serverIdx), nonce },
-          pageUrl
-        );
-        out.responses.push({ serverIdx, raw: raw.slice(0, 1500) });
-      } catch (e) {
-        out.responses.push({ serverIdx, error: e.message });
-      }
-    }
-    res.json(out);
+    res.json({
+      url: finalUrl,
+      embedUrl,
+      referer: pageUrl,
+      error: finalUrl ? undefined : 'ไม่พบลิงก์วิดีโอ'
+    });
   } catch (e) {
-    res.json({ error: e.message });
+    res.json({ url: '', error: e.message });
   }
 });
 
@@ -652,57 +735,41 @@ app.get('/proxy', async (req, res) => {
   try {
     const target = req.query.url;
     const ref = req.query.ref || (BASE_URL + '/');
-    const embed = req.query.embed || ref;
     if (!target) return res.status(400).send('missing url');
-
-    const isCdn = target.includes('getplay-cdn.com') || target.includes('ok-hd.com') || target.includes('ok-720.com');
     const headers = {
-      'User-Agent': UA,
-      'Referer': isCdn ? embed : ref,
-      'Origin': isCdn ? new URL(embed).origin : BASE_URL,
-      'Accept': '*/*',
-      'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
+      'User-Agent': UA, 'Referer': ref, 'Origin': BASE_URL,
+      'Accept': '*/*', 'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
       'Cookie': cookieJar
     };
-
     const r = await axios.get(target, {
-      responseType: 'stream',
-      headers,
-      timeout: 30000,
-      maxRedirects: 5,
-      validateStatus: () => true
+      responseType: 'stream', headers, timeout: 30000, maxRedirects: 5, validateStatus: () => true
     });
-
     const ct = r.headers['content-type'] || '';
     const isM3u8 = target.includes('.m3u8') || ct.includes('mpegurl') || ct.includes('m3u8');
-
     if (isM3u8) {
       const chunks = [];
       for await (const c of r.data) chunks.push(c);
       const text = Buffer.concat(chunks).toString('utf8');
       const base = new URL(target);
-
       const rewrite = (line) => {
         line = line.trim();
         if (!line) return line;
         if (line.startsWith('#EXT-X-KEY') || line.startsWith('#EXT-X-MAP')) {
           return line.replace(/URI="([^"]+)"/g, (_, u) => {
             const abs = new URL(u, base).toString();
-            return `URI="/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(ref)}&embed=${encodeURIComponent(embed)}"`;
+            return `URI="/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(ref)}"`;
           });
         }
         if (line.startsWith('#')) return line;
         const abs = new URL(line, base).toString();
-        return `/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(ref)}&embed=${encodeURIComponent(embed)}`;
+        return `/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(ref)}`;
       };
-
       const rewritten = text.split('\n').map(rewrite).join('\n');
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'no-cache');
       return res.send(rewritten);
     }
-
     res.setHeader('Content-Type', ct || 'video/mp2t');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -712,6 +779,5 @@ app.get('/proxy', async (req, res) => {
   }
 });
 
-// ---------------- Start ----------------
 const PORT = process.env.PORT || 8080;
 app.listen(PORT, () => console.log(`WowDrama Web TV running on http://localhost:${PORT}`));

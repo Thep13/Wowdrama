@@ -171,16 +171,57 @@ app.get('/', (req, res) => {
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
   body{background:#0f0f12;color:#eee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:14px;outline:none;overflow-x:hidden}
-  h1{font-size:22px;margin:6px 0 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+  /* 🔧 FIX: header row — HOME + ประวัติ + brand + search อยู่บรรทัดเดียว */
+  h1{
+    font-size:22px;
+    margin:6px 0 14px;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    flex-wrap:wrap;
+  }
+  h1 .brand{ font-weight:700; }
+
   .top-btn{background:#6c5ce7;color:#fff;border:2px solid transparent;padding:8px 16px;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px}
   .top-btn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.06)}
   .hist-btn{background:#e84393 !important}
   .hist-btn:focus{box-shadow:0 0 0 4px rgba(232,67,147,.6) !important}
-  .search{display:flex;gap:8px;margin-bottom:12px}
-  .search input{flex:1;padding:10px;border-radius:8px;border:2px solid #333;background:#1a1a1f;color:#fff;font-size:14px}
-  .search input:focus{outline:none;border-color:#6c5ce7}
-  .search button{padding:10px 14px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-weight:600;cursor:pointer}
-  .search button:focus{outline:none;border-color:#fff}
+
+  /* 🔧 FIX: search อยู่ใน h1 และดันไปขวาสุด */
+  h1 .search{
+    margin-left:auto;
+    display:flex;
+    gap:8px;
+    margin-bottom:0;
+  }
+  h1 .search input{
+    width:220px;
+    padding:10px;
+    border-radius:8px;
+    border:2px solid #333;
+    background:#1a1a1f;
+    color:#fff;
+    font-size:14px;
+  }
+  h1 .search input:focus{outline:none;border-color:#6c5ce7}
+  h1 .search button{
+    padding:10px 14px;
+    border-radius:8px;
+    border:2px solid transparent;
+    background:#6c5ce7;
+    color:#fff;
+    font-weight:600;
+    cursor:pointer;
+  }
+  h1 .search button:focus{outline:none;border-color:#fff}
+
+  /* 🔧 FIX: มือถือ — search ตกบรรทัดใหม่เต็มความกว้าง */
+  @media (max-width:600px){
+    h1 .search{ margin-left:0; width:100%; }
+    h1 .search input{ width:auto; flex:1; }
+  }
+
   #catTabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
   .cat-tab{background:#2a2a33;color:#eee;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
   .cat-tab:focus{outline:none;border-color:#fff;background:#3b3b46;transform:scale(1.05)}
@@ -200,8 +241,16 @@ app.get('/', (req, res) => {
   #player{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:999}
   #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center}
   #video{width:100%;height:100%;background:#000;outline:none;object-fit:contain}
+
+  /* 🔧 FIX: ซ่อน native media controls ของ <video> ทุกแพลตฟอร์ม */
+  video::-webkit-media-controls{ display:none !important; }
+  video::-webkit-media-controls-enclosure{ display:none !important; }
+  video::-webkit-media-controls-panel{ display:none !important; }
+  video::-webkit-media-controls-start-playback-button{ display:none !important; }
+
   #floatingBar{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;z-index:30;pointer-events:none}
-  body.is-fullscreen #floatingBar, body.is-fullscreen #tvControls, body.is-fullscreen #status { display:none !important; }
+  /* 🔧 FIX: ลบ #tvControls ออกจาก selector ที่ซ่อนตอน fullscreen */
+  body.is-fullscreen #floatingBar, body.is-fullscreen #status { display:none !important; }
   #floatingBar button{pointer-events:auto;background:rgba(0,0,0,.75);color:#fff;border:2px solid transparent;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px)}
   #floatingBar button:focus{outline:none;border-color:#fff;background:#6c5ce7;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.08)}
   #btnBackEp{background:rgba(52,152,219,.85) !important}
@@ -216,6 +265,17 @@ app.get('/', (req, res) => {
   #tvControls{display:none;position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:8px 14px;border-radius:10px;gap:8px;z-index:25;align-items:center}
   #tvControls button{background:#2a2a33;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:15px;cursor:pointer}
   #tvControls button:focus{outline:none;border-color:#fff;background:#6c5ce7;transform:scale(1.1)}
+
+  /* 🔧 FIX: แสดง #tvControls ตอน fullscreen */
+  body.is-fullscreen #tvControls{
+    display:flex !important;
+    bottom:24px;
+    background:rgba(0,0,0,.75);
+    opacity:.85;
+    transition:opacity .3s;
+  }
+  body.is-fullscreen #tvControls:focus-within{ opacity:1; }
+
   #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
   #loadMoreBtn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5)}
   #historyModal{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;z-index:2000;flex-direction:column;padding:14px;overflow-y:auto}
@@ -241,6 +301,11 @@ app.get('/', (req, res) => {
   body.is-fullscreen #video{width:100vw;height:100vh;object-fit:contain}
   body.is-fullscreen #bottomPanel{display:none !important}
   body.is-fullscreen{padding:0;overflow:hidden}
+
+  /* 🔧 FIX: โหมดกลับไปเลือกตอน (in-ep-select) — video 40% + EP 60% */
+  body.in-ep-select #videoWrap{ flex: 0 0 40%; height: 40vh; position: static; }
+  body.in-ep-select #video{ width:100%; height:100%; }
+  body.in-ep-select #bottomPanel{ max-height: 60vh; flex: 1; display:block !important; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17"></script>
 </head>
@@ -248,12 +313,13 @@ app.get('/', (req, res) => {
 <h1>
   <button class="top-btn" onclick="goHome()" tabindex="0">🏠 HOME</button>
   <button class="top-btn hist-btn" onclick="openHistory()" tabindex="0">📜 ประวัติการดู</button>
-  WowDrama TV
+  <span class="brand">WowDrama TV</span>
+  <!-- 🔧 FIX: search ย้ายเข้ามาอยู่ใน h1 -->
+  <div class="search">
+    <input id="q" placeholder="ค้นหาซีรี่ย์..." tabindex="0" />
+    <button onclick="doSearch()" tabindex="0">ค้นหา</button>
+  </div>
 </h1>
-<div class="search">
-  <input id="q" placeholder="ค้นหาซีรี่ย์..." tabindex="0" />
-  <button onclick="doSearch()" tabindex="0">ค้นหา</button>
-</div>
 <div id="catTabs">
   <button class="cat-tab" data-cat="/category/the-series-all/" tabindex="0">ดูซีรี่ย์ออนไลน์</button>
   <button class="cat-tab" data-cat="/category/doo-free-24/" tabindex="0">ซีรี่ย์จีน</button>
@@ -270,7 +336,11 @@ app.get('/', (req, res) => {
       <div class="pTitle" id="pTitle">กำลังเล่น</div>
       <button id="btnHomePlay" tabindex="0">🏠 HOME</button>
     </div>
-    <video id="video" controls playsinline tabindex="0"></video>
+    <!-- 🔧 FIX: เพิ่ม controlsList / disablePictureInPicture / disableRemotePlayback -->
+    <video id="video" controls playsinline tabindex="0"
+           controlsList="nodownload nofullscreen noremoteplayback"
+           disablePictureInPicture
+           disableRemotePlayback></video>
     <div id="status"></div>
     <div id="tvControls">
       <button id="btnRew" tabindex="0">⏪ 10s</button>
@@ -314,6 +384,10 @@ const grid=document.getElementById('grid'), player=document.getElementById('play
 function showStatus(m){ if(!m){statusBox.style.display='none';return;} statusBox.textContent=m; statusBox.style.display='block'; }
 function isTV(){ return /TV|Android TV|SmartTV|BRAVIA|Web0S/i.test(navigator.userAgent) || window.innerWidth > 1200; }
 
+// 🔧 FIX: helper ซ่อน/แสดง native controls ของ <video>
+function hideNativeControls(){ video.controls = false; }
+function showNativeControls(){ video.controls = true; }
+
 // ================= AUTO FULLSCREEN =================
 async function autoFullscreen(){
   try {
@@ -329,6 +403,7 @@ async function autoFullscreen(){
       screen.orientation.lock('landscape').catch(()=>{});
     }
     document.body.classList.add('is-fullscreen');
+    hideNativeControls();   // 🔧 FIX: ซ่อน native controls หลังเข้า fullscreen
   } catch(_) {}
 }
 
@@ -338,6 +413,7 @@ function exitFullscreen(){
   if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
   if(screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
   document.body.classList.remove('is-fullscreen');
+  showNativeControls();    // 🔧 FIX: คืน native controls เมื่อออก fullscreen
 }
 // ===================================================
 
@@ -458,12 +534,12 @@ function goHome(){
   }, 150);
 }
 
+// 🔧 FIX: backToEpisodes — ไม่ pause / ไม่ destroy hls (ตาม Handoff §6/§7)
 function backToEpisodes(){
-  try { video.pause(); } catch(_) {}
-  if(hls){ hls.destroy(); hls=null; }
-  try { video.removeAttribute('src'); video.load(); } catch(_) {}
-  exitFullscreen();
-  video.style.display = 'none';
+  if (document.fullscreenElement) document.exitFullscreen();
+  document.body.classList.add('in-ep-select');
+  video.style.display = '';
+  showNativeControls();  // แสดง controls ในโหมด EP select
   showStatus('เลือกตอนที่ต้องการเล่นด้านล่าง');
   const active = epsBox.querySelector('button.active') || epsBox.querySelector('button');
   if(active){ active.focus(); active.scrollIntoView({behavior:'smooth', block:'center'}); }
@@ -478,6 +554,7 @@ async function openMeta(slug, startEp=1, seriesName='', poster=''){
   epsBox.innerHTML='กำลังโหลดตอน...';
   player.style.display='flex';
   pTitle.textContent = currentSeriesName;
+  document.body.classList.remove('in-ep-select');  // 🔧 FIX: reset mode
   try { video.pause(); } catch(_) {}
   video.removeAttribute('src');
   video.style.display = '';
@@ -494,6 +571,7 @@ async function openMeta(slug, startEp=1, seriesName='', poster=''){
       b.onclick=()=>{
         document.querySelectorAll('#eps button').forEach(x=>x.classList.remove('active'));
         b.classList.add('active');
+        document.body.classList.remove('in-ep-select'); // 🔧 FIX: ออกจาก EP select mode
         playEp(slug, ep.ep, ep.title);
       };
       epsBox.appendChild(b);
@@ -507,6 +585,7 @@ async function openMeta(slug, startEp=1, seriesName='', poster=''){
 async function playEp(slug, epNum, epTitle){
   currentEpNum=epNum; pTitle.textContent=(epTitle||('ตอนที่ '+epNum));
   video.style.display = '';
+  document.body.classList.remove('in-ep-select');  // 🔧 FIX: reset EP select mode
   showStatus('กำลังดึงลิงก์เล่น...');
   try { video.pause(); } catch(_) {}
   if(hls){ hls.destroy(); hls=null; }
@@ -545,15 +624,25 @@ btnRew.onclick = ()=>{ video.currentTime = Math.max(0, video.currentTime - 10); 
 btnFwd.onclick = ()=>{ video.currentTime = Math.min(video.duration || 1e9, video.currentTime + 10); };
 btnFS.onclick = ()=>{ if(document.fullscreenElement) exitFullscreen(); else enterFullscreen(); };
 
+// 🔧 FIX: บังคับ controls=false ตอน play ถ้าอยู่ fullscreen
 video.addEventListener('play', async ()=>{
   btnPlay.textContent='⏸';
+  if(document.fullscreenElement || document.body.classList.contains('is-fullscreen')){
+    video.controls = false;
+  }
   if(!document.fullscreenElement) await autoFullscreen();
 });
 video.addEventListener('pause', ()=>{ btnPlay.textContent='▶'; });
 
+// 🔧 FIX: fullscreenchange — ซ่อน/แสดง native controls ตามสถานะ
 document.addEventListener('fullscreenchange', ()=>{
-  if(document.fullscreenElement) document.body.classList.add('is-fullscreen');
-  else document.body.classList.remove('is-fullscreen');
+  if(document.fullscreenElement){
+    document.body.classList.add('is-fullscreen');
+    hideNativeControls();
+  }else{
+    document.body.classList.remove('is-fullscreen');
+    showNativeControls();
+  }
 });
 
 document.addEventListener('keydown', (e)=>{
@@ -561,7 +650,13 @@ document.addEventListener('keydown', (e)=>{
   if(e.key==='Escape' || e.key==='GoBack' || e.key==='Backspace' || e.keyCode===4){
     if(historyModal.style.display==='flex'){ e.preventDefault(); closeHistory(); return; }
     if(document.fullscreenElement){ e.preventDefault(); exitFullscreen(); return; }
-    if(player.style.display==='flex'){ e.preventDefault(); backToEpisodes(); return; }
+    if(player.style.display==='flex'){
+      if(document.body.classList.contains('in-ep-select')){
+        document.body.classList.remove('in-ep-select');  // 🔧 FIX: ออกจาก EP select mode
+        return;
+      }
+      e.preventDefault(); backToEpisodes(); return;
+    }
   }
   if(e.key==='MediaPlayPause'){ e.preventDefault(); if(video.paused) video.play(); else video.pause(); return; }
   if(e.key==='MediaRewind'){ e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 10); return; }
@@ -581,7 +676,7 @@ document.addEventListener('keydown', (e)=>{
 </html>`);
 });
 
-// ---------------- Image Proxy (fallback ถ้ารูปไม่ขึ้น) ----------------
+// ---------------- Image Proxy ----------------
 app.get('/proxy-img', async (req, res) => {
   try {
     let target = req.query.url;

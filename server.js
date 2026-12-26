@@ -172,30 +172,30 @@ app.get('/', (req, res) => {
   html,body{margin:0;padding:0}
   body{background:#0f0f12;color:#eee;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:14px;outline:none;overflow-x:hidden}
 
-  /* 🔧 FIX: header row — HOME + ประวัติ + brand + search อยู่บรรทัดเดียว */
+  /* 🔧 FIX: brand อยู่บรรทัดบนสุดแยกต่างหาก */
   h1{
     font-size:22px;
-    margin:6px 0 14px;
+    margin:0 0 8px;
     display:flex;
     align-items:center;
     gap:10px;
-    flex-wrap:wrap;
   }
   h1 .brand{ font-weight:700; }
 
-  .top-btn{background:#6c5ce7;color:#fff;border:2px solid transparent;padding:8px 16px;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px}
-  .top-btn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.06)}
-  .hist-btn{background:#e84393 !important}
-  .hist-btn:focus{box-shadow:0 0 0 4px rgba(232,67,147,.6) !important}
-
-  /* 🔧 FIX: search อยู่ใน h1 และดันไปขวาสุด */
-  h1 .search{
+  /* 🔧 FIX: topRow — HOME + ประวัติ + search อยู่บรรทัดเดียวกัน */
+  .topRow{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    margin-bottom:14px;
+    flex-wrap:wrap;
+  }
+  .topRow .search{
     margin-left:auto;
     display:flex;
     gap:8px;
-    margin-bottom:0;
   }
-  h1 .search input{
+  .topRow .search input{
     width:220px;
     padding:10px;
     border-radius:8px;
@@ -204,8 +204,8 @@ app.get('/', (req, res) => {
     color:#fff;
     font-size:14px;
   }
-  h1 .search input:focus{outline:none;border-color:#6c5ce7}
-  h1 .search button{
+  .topRow .search input:focus{outline:none;border-color:#6c5ce7}
+  .topRow .search button{
     padding:10px 14px;
     border-radius:8px;
     border:2px solid transparent;
@@ -214,13 +214,17 @@ app.get('/', (req, res) => {
     font-weight:600;
     cursor:pointer;
   }
-  h1 .search button:focus{outline:none;border-color:#fff}
+  .topRow .search button:focus{outline:none;border-color:#fff}
 
-  /* 🔧 FIX: มือถือ — search ตกบรรทัดใหม่เต็มความกว้าง */
   @media (max-width:600px){
-    h1 .search{ margin-left:0; width:100%; }
-    h1 .search input{ width:auto; flex:1; }
+    .topRow .search{ margin-left:0; width:100%; }
+    .topRow .search input{ width:auto; flex:1; }
   }
+
+  .top-btn{background:#6c5ce7;color:#fff;border:2px solid transparent;padding:8px 16px;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px}
+  .top-btn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.06)}
+  .hist-btn{background:#e84393 !important}
+  .hist-btn:focus{box-shadow:0 0 0 4px rgba(232,67,147,.6) !important}
 
   #catTabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
   .cat-tab{background:#2a2a33;color:#eee;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
@@ -242,15 +246,11 @@ app.get('/', (req, res) => {
   #videoWrap{flex:1;background:#000;position:relative;display:flex;align-items:center;justify-content:center}
   #video{width:100%;height:100%;background:#000;outline:none;object-fit:contain}
 
-  /* 🔧 FIX: ซ่อน native media controls ของ <video> ทุกแพลตฟอร์ม */
-  video::-webkit-media-controls{ display:none !important; }
-  video::-webkit-media-controls-enclosure{ display:none !important; }
-  video::-webkit-media-controls-panel{ display:none !important; }
-  video::-webkit-media-controls-start-playback-button{ display:none !important; }
-
   #floatingBar{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;z-index:30;pointer-events:none}
-  /* 🔧 FIX: ลบ #tvControls ออกจาก selector ที่ซ่อนตอน fullscreen */
-  body.is-fullscreen #floatingBar, body.is-fullscreen #status { display:none !important; }
+  /* 🔧 FIX: ตอน fullscreen ซ่อนทั้ง floatingBar / status / tvControls — ไม่มี control เลย */
+  body.is-fullscreen #floatingBar,
+  body.is-fullscreen #status,
+  body.is-fullscreen #tvControls { display:none !important; }
   #floatingBar button{pointer-events:auto;background:rgba(0,0,0,.75);color:#fff;border:2px solid transparent;padding:10px 16px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(6px)}
   #floatingBar button:focus{outline:none;border-color:#fff;background:#6c5ce7;box-shadow:0 0 0 4px rgba(108,92,231,.6);transform:scale(1.08)}
   #btnBackEp{background:rgba(52,152,219,.85) !important}
@@ -265,16 +265,6 @@ app.get('/', (req, res) => {
   #tvControls{display:none;position:absolute;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.85);padding:8px 14px;border-radius:10px;gap:8px;z-index:25;align-items:center}
   #tvControls button{background:#2a2a33;color:#fff;border:2px solid transparent;padding:8px 14px;border-radius:8px;font-size:15px;cursor:pointer}
   #tvControls button:focus{outline:none;border-color:#fff;background:#6c5ce7;transform:scale(1.1)}
-
-  /* 🔧 FIX: แสดง #tvControls ตอน fullscreen */
-  body.is-fullscreen #tvControls{
-    display:flex !important;
-    bottom:24px;
-    background:rgba(0,0,0,.75);
-    opacity:.85;
-    transition:opacity .3s;
-  }
-  body.is-fullscreen #tvControls:focus-within{ opacity:1; }
 
   #loadMoreBtn{grid-column:1/-1;padding:12px;border-radius:8px;border:2px solid transparent;background:#6c5ce7;color:#fff;font-size:14px;font-weight:600;margin-top:10px;cursor:pointer}
   #loadMoreBtn:focus{outline:none;border-color:#fff;box-shadow:0 0 0 3px rgba(108,92,231,.5)}
@@ -310,16 +300,19 @@ app.get('/', (req, res) => {
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17"></script>
 </head>
 <body>
+<!-- 🔧 FIX: brand อยู่บรรทัดบนสุด -->
 <h1>
+  <span class="brand">WowDrama TV</span>
+</h1>
+<!-- 🔧 FIX: HOME + ประวัติ + search อยู่บรรทัดเดียวกัน -->
+<div class="topRow">
   <button class="top-btn" onclick="goHome()" tabindex="0">🏠 HOME</button>
   <button class="top-btn hist-btn" onclick="openHistory()" tabindex="0">📜 ประวัติการดู</button>
-  <span class="brand">WowDrama TV</span>
-  <!-- 🔧 FIX: search ย้ายเข้ามาอยู่ใน h1 -->
   <div class="search">
     <input id="q" placeholder="ค้นหาซีรี่ย์..." tabindex="0" />
     <button onclick="doSearch()" tabindex="0">ค้นหา</button>
   </div>
-</h1>
+</div>
 <div id="catTabs">
   <button class="cat-tab" data-cat="/category/the-series-all/" tabindex="0">ดูซีรี่ย์ออนไลน์</button>
   <button class="cat-tab" data-cat="/category/doo-free-24/" tabindex="0">ซีรี่ย์จีน</button>
@@ -336,11 +329,9 @@ app.get('/', (req, res) => {
       <div class="pTitle" id="pTitle">กำลังเล่น</div>
       <button id="btnHomePlay" tabindex="0">🏠 HOME</button>
     </div>
-    <!-- 🔧 FIX: เพิ่ม controlsList / disablePictureInPicture / disableRemotePlayback -->
+    <!-- 🔧 FIX: เก็บ controlsList ไว้ แต่ไม่ disablePictureInPicture/disableRemotePlayback -->
     <video id="video" controls playsinline tabindex="0"
-           controlsList="nodownload nofullscreen noremoteplayback"
-           disablePictureInPicture
-           disableRemotePlayback></video>
+           controlsList="nodownload nofullscreen noremoteplayback"></video>
     <div id="status"></div>
     <div id="tvControls">
       <button id="btnRew" tabindex="0">⏪ 10s</button>
@@ -403,7 +394,7 @@ async function autoFullscreen(){
       screen.orientation.lock('landscape').catch(()=>{});
     }
     document.body.classList.add('is-fullscreen');
-    hideNativeControls();   // 🔧 FIX: ซ่อน native controls หลังเข้า fullscreen
+    // 🔧 FIX: ไม่เรียก hideNativeControls() ที่นี่ — ให้ fullscreenchange จัดการ
   } catch(_) {}
 }
 
@@ -539,7 +530,7 @@ function backToEpisodes(){
   if (document.fullscreenElement) document.exitFullscreen();
   document.body.classList.add('in-ep-select');
   video.style.display = '';
-  showNativeControls();  // แสดง controls ในโหมด EP select
+  showNativeControls();  // แสดง native controls แบบเดิมในโหมด EP select
   showStatus('เลือกตอนที่ต้องการเล่นด้านล่าง');
   const active = epsBox.querySelector('button.active') || epsBox.querySelector('button');
   if(active){ active.focus(); active.scrollIntoView({behavior:'smooth', block:'center'}); }
